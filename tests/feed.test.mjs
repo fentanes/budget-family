@@ -62,6 +62,7 @@ test('feed: busca sem acento e em notas; grupo filtra e resume', () => {
   assert.deepEqual(g.months.map((m) => m.month), ['2026-09', '2026-08']);
   assert.equal(g.months.some((m) => m.settlements.length), false);
   assert.equal(g.resumo.totals.CAD.total, 1200);
+  assert.equal(g.resumo.qtd, 2);
   assert.deepEqual(g.resumo.balance, [{ moeda: 'CAD', rafael: 200, esposa: -200 }]);
 });
 

@@ -35,7 +35,7 @@ function doPost(e) {
 var MUTATIONS = {
   saveExpense: true, deleteExpense: true, saveSettlement: true, deleteSettlement: true,
   saveRecurring: true, deleteRecurring: true, importExpenses: true,
-  createGroup: true, deleteGroup: true
+  createGroup: true, renameGroup: true, deleteGroup: true
 };
 
 function route_(req) {
@@ -89,6 +89,8 @@ function dispatch_(action, p, user) {
       return readReceipt_(p);
     case 'createGroup':
       return withLock_(function () { return createGroup_(p); });
+    case 'renameGroup':
+      return withLock_(function () { return renameGroup_(p); });
     case 'deleteGroup':
       return withLock_(function () { return deleteGroup_(p); });
     default:

@@ -2,6 +2,15 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.5.2] - 2026-12-02
+
+### Adicionado
+- Editar grupo (renomeia em todas as despesas dele) e excluir grupo. Se o grupo tem despesas, você escolhe: manter as despesas no saldo, só sem grupo, ou apagar junto.
+
+### Mudado
+- "Cancelar" e "Fechar" das telas viraram botão laranja tijolo.
+- Todo botão de excluir é vermelho.
+
 ## [0.5.1] - 2026-12-02
 
 ### Corrigido

@@ -169,7 +169,7 @@ export async function handle({ action, payload = {} }) {
   await new Promise((r) => setTimeout(r, 250)); // simula a latência
   const db = load();
   const res = await dispatch(action, payload, db);
-  const mutations = ['saveExpense', 'deleteExpense', 'saveSettlement', 'deleteSettlement', 'saveRecurring', 'deleteRecurring', 'importExpenses', 'createGroup', 'deleteGroup'];
+  const mutations = ['saveExpense', 'deleteExpense', 'saveSettlement', 'deleteSettlement', 'saveRecurring', 'deleteRecurring', 'importExpenses', 'createGroup', 'renameGroup', 'deleteGroup'];
   if (res && payload.feed && mutations.includes(action)) res.feed = feed(load(), payload.feed);
   return res;
 }
@@ -198,10 +198,28 @@ async function dispatch(action, payload, db) {
       save(db);
       return { nome };
     }
-    case 'deleteGroup':
-      db.grupos = (db.grupos || []).filter((g) => g !== payload.nome);
+    case 'renameGroup': {
+      const de = String(payload.de || '').trim();
+      const para = String(payload.para || '').trim().slice(0, 60);
+      if (!para) throw fail('Dê um nome ao grupo.');
+      if (para === de) return { nome: para };
+      const clash = listGroups(db.expenses, db.grupos || []).find((g) => g !== de && fold(g) === fold(para));
+      if (clash) throw fail(`Já existe um grupo chamado "${clash}".`);
+      for (const e of db.expenses) if (e.grupo === de) e.grupo = para;
+      db.grupos = [...(db.grupos || []).filter((g) => g !== de), para];
       save(db);
-      return { nome: payload.nome };
+      return { nome: para };
+    }
+    case 'deleteGroup': {
+      const nome = payload.nome;
+      const before = db.expenses.length;
+      let n = 0;
+      if (payload.despesas === 'apagar') db.expenses = db.expenses.filter((e) => e.grupo !== nome);
+      else for (const e of db.expenses) if (e.grupo === nome) { e.grupo = ''; n++; }
+      db.grupos = (db.grupos || []).filter((g) => g !== nome);
+      save(db);
+      return { nome, despesas: payload.despesas === 'apagar' ? before - db.expenses.length : n };
+    }
     case 'markSeen': db.seen = new Date().toISOString(); save(db); return { ok: true };
     case 'login': return { ...boot(), session: 'demo', exp: Date.now() + 864e5 * 60 };
     case 'bootstrap': return boot();

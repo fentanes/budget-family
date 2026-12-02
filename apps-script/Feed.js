@@ -84,7 +84,7 @@ function buildFeed_(expenses, settlements, o) {
   });
 
   var out = { months: months, meses: all, offset: offset, more: offset + count < all.length, grupo: grupo, q: o.q || '' };
-  if (grupo) out.resumo = { totals: monthTotals_(exps), balance: computeBalance_(exps, []) };
+  if (grupo) out.resumo = { qtd: exps.length, totals: monthTotals_(exps), balance: computeBalance_(exps, []) };
   return out;
 }
 
@@ -124,12 +124,65 @@ function createGroup_(p) {
   return { nome: nome };
 }
 
-/** Tira o grupo da lista. Se ainda houver despesas com ele, continua aparecendo por elas. */
+/** Renomeia o grupo em todas as despesas dele. p = { de, para }. */
+function renameGroup_(p) {
+  var de = optText_(p.de, 60);
+  var para = optText_(p.para, 60);
+  if (!para) throw apiError_('Dê um nome ao grupo.', 'BAD_REQUEST');
+  if (para === de) return { nome: para };
+  var saved = savedGroups_();
+  var clash = listGroups_(readAll_(SHEETS.DESPESAS), saved).filter(function (g) {
+    return g !== de && fold_(g) === fold_(para);
+  })[0];
+  if (clash) throw apiError_('Já existe um grupo chamado "' + clash + '".', 'BAD_REQUEST');
+  updateGroupColumn_(de, para);
+  var next = saved.filter(function (g) { return g !== de; });
+  next.push(para);
+  PropertiesService.getScriptProperties().setProperty('grupos', JSON.stringify(next));
+  return { nome: para };
+}
+
+/**
+ * Exclui o grupo. p = { nome, despesas: 'manter' | 'apagar' }.
+ * 'manter' (padrão): as despesas ficam no saldo geral, só sem grupo. 'apagar': some com elas.
+ */
 function deleteGroup_(p) {
   var nome = optText_(p.nome, 60);
+  if (!nome) throw apiError_('Grupo não informado.', 'BAD_REQUEST');
+  var removed = 0;
+  if (p.despesas === 'apagar') {
+    var sh = sheet_(SHEETS.DESPESAS);
+    var col = HEADERS[SHEETS.DESPESAS].indexOf('grupo');
+    var last = sh.getLastRow();
+    if (last >= 2) {
+      var vals = sh.getRange(2, col + 1, last - 1, 1).getValues();
+      for (var i = vals.length - 1; i >= 0; i--) {
+        if (String(vals[i][0]) === nome) { sh.deleteRow(i + 2); removed++; }
+      }
+    }
+  } else {
+    removed = updateGroupColumn_(nome, '');
+  }
   var saved = savedGroups_().filter(function (g) { return g !== nome; });
   PropertiesService.getScriptProperties().setProperty('grupos', JSON.stringify(saved));
-  return { nome: nome };
+  return { nome: nome, despesas: removed };
+}
+
+/** Troca o valor da coluna "grupo" de `de` para `para` (uma única escrita). Devolve quantas mudaram. */
+function updateGroupColumn_(de, para) {
+  var sh = sheet_(SHEETS.DESPESAS);
+  var col = HEADERS[SHEETS.DESPESAS].indexOf('grupo') + 1;
+  var last = sh.getLastRow();
+  if (last < 2 || !de) return 0;
+  var range = sh.getRange(2, col, last - 1, 1);
+  var vals = range.getValues();
+  var n = 0;
+  var out = vals.map(function (r) {
+    if (String(r[0]) === de) { n++; return [cellValue_('grupo', para)]; }
+    return [r[0]];
+  });
+  if (n) { range.setNumberFormat('@'); range.setValues(out); }
+  return n;
 }
 
 /** Lançamentos criados/alterados por outra pessoa (ou pelas recorrências) depois de `seen`. */

@@ -334,17 +334,19 @@ function groupCard(f) {
         <div class="card-label">Grupo</div>
         <div class="balance-line">Grupo novo, ainda sem despesas.</div>
         <div class="group-sub">Toque em + para lançar a primeira despesa neste grupo.</div>
-        <div class="group-actions">
-          <button class="btn ghost small" data-act="group" data-g="">Ver tudo</button>
-          <button class="btn ghost small" data-act="del-group">Excluir grupo</button>
-        </div>
+        ${groupActions()}
       </section>`;
   }
   return `<section class="card balance">
       <div class="card-label">Grupo</div>${rows}
-      <button class="btn ghost small" data-act="group" data-g="">Ver tudo</button>
+      ${groupActions()}
     </section>`;
 }
+
+const groupActions = () => `<div class="group-actions">
+    <button class="btn ghost small" data-act="group" data-g="">Ver tudo</button>
+    <button class="btn ghost small" data-act="edit-group">Editar grupo</button>
+  </div>`;
 
 function activityBanner(list) {
   if (!list?.length || state.filter.q || state.filter.grupo) return '';
@@ -369,37 +371,67 @@ function groupChips(grupos) {
     </nav>`;
 }
 
-function openGroupForm() {
+/** Criar (sem nome) ou editar (com nome) um grupo. Na edição: renomear e excluir. */
+function openGroupForm(nome = '') {
+  const editing = Boolean(nome);
   openSheet(`
     <form id="group-form" autocomplete="off" novalidate>
       <div class="sheet-head">
         <button type="button" class="link" data-close>Cancelar</button>
-        <h2>Novo grupo</h2>
+        <h2>${editing ? 'Editar grupo' : 'Novo grupo'}</h2>
         <span class="spacer"></span>
       </div>
       <label class="field-label" for="g-nome">Nome do grupo</label>
-      <input id="g-nome" name="nome" class="field" maxlength="60" placeholder="Ex.: Férias Rio, Casa, Bebê" enterkeyhint="done">
-      <p class="muted small">As despesas do grupo continuam no saldo geral de vocês. Dentro do grupo você vê quanto ele custou e quem deve a quem só nele.</p>
+      <input id="g-nome" name="nome" class="field" maxlength="60" placeholder="Ex.: Férias Rio, Casa, Bebê" enterkeyhint="done" value="${esc(nome)}">
+      ${editing ? '' : '<p class="muted small">As despesas do grupo continuam no saldo geral de vocês. Dentro do grupo você vê quanto ele custou e quem deve a quem só nele.</p>'}
       <p class="error-msg" id="form-error"></p>
-      <button type="submit" class="btn primary block">Criar grupo</button>
+      <button type="submit" class="btn primary block">${editing ? 'Salvar' : 'Criar grupo'}</button>
+      ${editing ? '<button type="button" class="btn danger block" id="btn-delete">Excluir grupo</button>' : ''}
     </form>`, (root) => {
     const form = $('#group-form', root);
-    form.nome.focus();
+    if (!editing) form.nome.focus();
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      const nome = form.nome.value.trim();
-      if (!nome) { $('#form-error', root).textContent = 'Dê um nome ao grupo.'; return; }
-      const res = await mutate('createGroup', { nome }, null, form.querySelector('[type=submit]'));
+      const novo = form.nome.value.trim();
+      if (!novo) { $('#form-error', root).textContent = 'Dê um nome ao grupo.'; return; }
+      const btn = form.querySelector('[type=submit]');
+      if (editing) {
+        if (novo === nome) return closeSheet();
+        const res = await mutate('renameGroup', { de: nome, para: novo }, null, btn);
+        if (res) { toast('Grupo renomeado', 'ok'); setFilter({ grupo: res.nome }); }
+        return;
+      }
+      const res = await mutate('createGroup', { nome: novo }, null, btn);
       if (res) { toast(`Grupo “${res.nome}” pronto`, 'ok'); setFilter({ grupo: res.nome }); }
     });
+    $('#btn-delete', root)?.addEventListener('click', () => openDeleteGroup(nome));
   });
 }
 
-async function deleteGroup() {
-  const nome = state.filter.grupo;
-  if (!nome) return;
-  const res = await mutate('deleteGroup', { nome }, 'Grupo excluído');
-  if (res) setFilter({ grupo: '' });
+/** Excluir grupo: se tiver despesas, a pessoa escolhe entre manter (sem grupo) ou apagar junto. */
+function openDeleteGroup(nome) {
+  const qtd = state.feed?.grupo === nome ? state.feed.resumo?.qtd || 0 : 0;
+  const done = (res) => { if (res) setFilter({ grupo: '' }); };
+  const n = qtd === 1 ? '1 despesa' : `${qtd} despesas`;
+  openSheet(`
+    <div class="sheet-head">
+      <button type="button" class="link" data-close>Cancelar</button>
+      <h2>Excluir grupo</h2>
+      <span class="spacer"></span>
+    </div>
+    <p class="center">Excluir o grupo <strong>${esc(nome)}</strong>?</p>
+    ${qtd ? `<p class="muted small center">Ele tem ${n}. Escolha o que acontece com ${qtd === 1 ? 'ela' : 'elas'}:</p>
+      <button type="button" class="btn danger outline block two-line" id="del-keep"><span>Excluir só o grupo</span><span class="small">${qtd === 1 ? 'a despesa continua' : 'as despesas continuam'} no saldo, sem grupo</span></button>
+      <button type="button" class="btn danger block" id="del-all">Excluir o grupo e ${qtd === 1 ? 'a despesa' : `as ${qtd} despesas`}</button>`
+    : '<button type="button" class="btn danger block" id="del-keep">Excluir grupo</button>'}
+  `, (root) => {
+    $('#del-keep', root).addEventListener('click', async (ev) => {
+      done(await mutate('deleteGroup', { nome, despesas: 'manter' }, 'Grupo excluído', ev.currentTarget));
+    });
+    $('#del-all', root)?.addEventListener('click', async (ev) => {
+      done(await mutate('deleteGroup', { nome, despesas: 'apagar' }, (r) => `Grupo e ${r.despesas === 1 ? '1 despesa excluídos' : `${r.despesas} despesas excluídos`}`, ev.currentTarget));
+    });
+  });
 }
 
 function feedHtml(f) {
@@ -501,7 +533,7 @@ app.addEventListener('click', (ev) => {
   if (act === 'more') return loadMore();
   if (act === 'month') return showMonth(el.dataset.m);
   if (act === 'new-group') return openGroupForm();
-  if (act === 'del-group') return deleteGroup();
+  if (act === 'edit-group') return openGroupForm(state.filter.grupo);
   if (act === 'new-expense') return openExpenseForm();
   if (act === 'edit-expense') return openExpenseForm(findExpense(el.dataset.id));
   if (act === 'settle') return openSettlementForm();
@@ -850,7 +882,7 @@ function openMenu() {
     <div class="menu">
       <button class="btn block" id="m-refresh">Atualizar dados</button>
       ${api.isDemo() ? '<button class="btn block" id="m-reset">Recomeçar demonstração</button>' : ''}
-      <button class="btn danger block" id="m-logout">Sair</button>
+      <button class="btn danger outline block" id="m-logout">Sair</button>
     </div>`, (root) => {
     $('#m-refresh', root).addEventListener('click', () => { closeSheet(); loadFeed(); });
     $('#m-reset', root)?.addEventListener('click', () => {

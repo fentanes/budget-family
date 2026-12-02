@@ -71,7 +71,7 @@ export function buildFeed(expenses, settlements, o) {
     return { month: m, expenses: me, settlements: ms, totals: monthTotals(me) };
   });
   const out = { months, meses: all, offset, more: offset + count < all.length, grupo, q: o.q || '' };
-  if (grupo) out.resumo = { totals: monthTotals(exps), balance: computeBalance(exps, []) };
+  if (grupo) out.resumo = { qtd: exps.length, totals: monthTotals(exps), balance: computeBalance(exps, []) };
   return out;
 }
 
