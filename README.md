@@ -11,7 +11,7 @@ Substituto do Splitwise para um casal. É um PWA instalável no iPhone, e os dad
 
 - **Despesas** com divisão igual, por percentual ou em valores exatos.
 - **Saldo "quem deve a quem"**, por moeda, e **acertos**.
-- **Recorrentes:** parcela do carro, aluguel, assinaturas. Um gatilho diário lança cada despesa na data. Com nº de parcelas, a descrição vira "Parcela do carro (12/48)" e a regra se encerra sozinha na última. Crie pelo link "🔁 Despesa recorrente? Clique aqui" em Nova despesa; a lista fica no menu.
+- **Recorrentes:** parcela do carro, aluguel, assinaturas. Um gatilho diário lança cada despesa na data. Com nº de parcelas, a descrição vira "Parcela do carro (12/48)" e a regra se encerra sozinha na última. Crie pelo link "🔁 Despesa recorrente? Clique aqui" em Nova despesa; para mudar uma recorrência, abra uma despesa com 🔁 e toque em "Editar recorrência".
 - **Ler recibo pela câmera:** em "Nova despesa", 📷 tira a foto do recibo e o app preenche valor total, data e loja (OCR grátis do Google Drive; a foto é descartada na hora).
 - **Importar extrato do cartão (CSV):**
   - o arquivo é lido no próprio celular;

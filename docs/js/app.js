@@ -472,12 +472,10 @@ function openMenu() {
       <button type="button" class="link" data-close>Fechar</button></div>
     <p class="muted center small">${esc(state.me.email)}${api.isDemo() ? ' · modo demonstração' : ''}</p>
     <div class="menu">
-      <button class="btn block" id="m-recurring">🔁 Despesas recorrentes</button>
       <button class="btn block" id="m-refresh">Atualizar dados</button>
       ${api.isDemo() ? '<button class="btn block" id="m-reset">Recomeçar demonstração</button>' : ''}
       <button class="btn danger block" id="m-logout">Sair</button>
     </div>`, (root) => {
-    $('#m-recurring', root).addEventListener('click', () => openRecurringList());
     $('#m-refresh', root).addEventListener('click', () => { closeSheet(); loadMonth(); });
     $('#m-reset', root)?.addEventListener('click', () => {
       localStorage.removeItem('bf.demo.db');
