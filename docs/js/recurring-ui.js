@@ -3,7 +3,7 @@ import * as api from './api.js';
 import { fmt } from './money.js';
 import { advanceDate } from './recurring.js';
 import {
-  $, esc, state, todayISO, shortDate, catIcon, nameOf, handleError, openSheet, mutate, seg,
+  $, esc, ICON_REPEAT, state, todayISO, shortDate, catIcon, nameOf, handleError, openSheet, mutate, seg,
   moneyAndSplitHtml, readMoneyAndSplit, wireSplit
 } from './ui.js';
 
@@ -48,7 +48,7 @@ function renderList(list, loading) {
     <p class="muted small">Lançadas automaticamente todo dia de manhã. Ex.: parcela do carro, aluguel, assinaturas.</p>
     ${loading ? '<div class="spinner"></div>' : items
       ? `<ul class="list">${items}</ul>`
-      : '<div class="empty"><div class="empty-icon">🔁</div><p>Nenhuma recorrência ainda.</p></div>'}
+      : '<div class="empty"><div class="empty-icon">${ICON_REPEAT}</div><p>Nenhuma recorrência ainda.</p></div>'}
     <button class="btn primary block" id="r-new">+ Nova recorrência</button>`, (root) => {
     $('#r-new', root).addEventListener('click', () => openRecurringForm());
     root.querySelectorAll('[data-rid]').forEach((li) => li.addEventListener('click', () =>
@@ -99,7 +99,7 @@ export function openRecurringForm(r) {
   }, { tall: true });
 }
 
-/** Abre a edição da regra que gerou uma despesa (🔁). */
+/** Abre a edição da regra que gerou uma despesa (ícone de repetir). */
 export async function openRecurringById(id) {
   try {
     if (!state.recurring || !state.recurring.some((r) => r.id === id)) {

@@ -2,7 +2,7 @@ import { GOOGLE_CLIENT_ID } from './config.js';
 import * as api from './api.js';
 import { centsToInput, fmt, parseMoney, setDefaultCurrency, toCents } from './money.js';
 import {
-  $, esc, cap, todayISO, currentMonth, state, hooks, plainName, nameOf, other, catIcon,
+  $, esc, ICON_REPEAT, cap, todayISO, currentMonth, state, hooks, plainName, nameOf, other, catIcon,
   handleError, cachedView, setView, openSheet, closeSheet, sheetOpen, initSheet, mutate,
   seg, currencyOptions, peopleOptions, moneyAndSplitHtml, readMoneyAndSplit, wireSplit
 } from './ui.js';
@@ -246,7 +246,7 @@ function expenseItem(e) {
     hint = mine > 0 ? `<span class="neg">você deve ${fmt(mine, e.moeda)}</span>` : '<span class="muted">só de ' + esc(plainName(e.pago_por)) + '</span>';
   }
   const tags = [
-    e.recorrente_id ? '<span class="tag" title="Recorrente">🔁</span>' : '',
+    e.recorrente_id ? `<span class="tag" title="Recorrente">${ICON_REPEAT}</span>` : '',
     e.import_id ? '<span class="tag" title="Importada do extrato">📄</span>' : '',
     e.divisao_tipo !== 'igual' && (mine > 0 && theirs > 0) ? ` · ${esc(e.divisao_tipo)}` : ''
   ].join('');
@@ -299,14 +299,14 @@ function openExpenseForm(e) {
   const x = e || { data: todayISO(), moeda: state.moeda, pago_por: state.me.key, divisao_tipo: 'igual', categoria: '' };
   // Só numa despesa nova dá para transformá-la em recorrência (link abaixo da data).
   const recurringBlock = editing ? '' : `
-    <button type="button" class="link rec-toggle" id="rec-toggle">🔁 Despesa recorrente? Clique aqui</button>
+    <button type="button" class="link rec-toggle" id="rec-toggle">${ICON_REPEAT} Despesa recorrente? Clique aqui</button>
     <div id="rec-box" class="rec-box" hidden>${scheduleHtml({ frequencia: 'mensal' }, false)}</div>`;
   const fields = moneyAndSplitHtml(x, editing).replace('<!--date-->', `
     <label class="field-label" for="f-data" id="f-data-label">Data</label>
     <input id="f-data" name="data" type="date" class="field" value="${esc(x.data)}" required>
     ${recurringBlock}`);
   const origin = e?.recorrente_id
-    ? `<p class="note">🔁 Lançada automaticamente por uma recorrência. Mudanças aqui valem só para esta parcela.
+    ? `<p class="note">${ICON_REPEAT} Lançada automaticamente por uma recorrência. Mudanças aqui valem só para esta parcela.
         <button type="button" class="link" id="btn-edit-rule">Editar recorrência</button></p>`
     : e?.import_id ? '<p class="note">📄 Importada do extrato do cartão.</p>' : '';
   const receipt = editing ? '' : `
@@ -338,7 +338,7 @@ function openExpenseForm(e) {
       $('#rec-toggle', root).addEventListener('click', (ev) => {
         recurring = !recurring;
         $('#rec-box', root).hidden = !recurring;
-        ev.currentTarget.textContent = recurring ? '✕ Não é recorrente' : '🔁 Despesa recorrente? Clique aqui';
+        ev.currentTarget.innerHTML = recurring ? '✕ Não é recorrente' : `${ICON_REPEAT} Despesa recorrente? Clique aqui`;
         $('#f-data-label', root).textContent = recurring ? 'Primeira cobrança' : 'Data';
         $('#expense-title', root).textContent = recurring ? 'Nova recorrência' : 'Nova despesa';
         submit.textContent = recurring ? 'Salvar recorrência' : 'Salvar';

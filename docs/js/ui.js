@@ -5,6 +5,9 @@ import { parseMoney, fmt, splitEqual, splitPercent, centsToInput, toCents } from
 export const $ = (sel, el = document) => el.querySelector(sel);
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
+/** Ícone de recorrência (Tabler Icons "repeat", licença MIT). Herda cor e tamanho do texto. */
+export const ICON_REPEAT = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v-3a3 3 0 0 1 3 -3h13m-3 -3l3 3l-3 3"/><path d="M20 12v3a3 3 0 0 1 -3 3h-13m3 3l-3 -3l3 -3"/></svg>';
+
 export const pad = (n) => String(n).padStart(2, '0');
 export const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 export const currentMonth = () => todayISO().slice(0, 7);
@@ -78,6 +81,8 @@ export function openSheet(html, onReady, { tall = false } = {}) {
   s.classList.toggle('tall', tall);
   s.innerHTML = `<div class="sheet-inner">${html}</div>`;
   if (!s.open) s.showModal();
+  // O iPhone foca o primeiro botão ao abrir (ex.: "Cancelar") e desenha um contorno azul nele.
+  if (document.activeElement?.matches('button, a, .link')) document.activeElement.blur();
   onReady?.(s);
 }
 

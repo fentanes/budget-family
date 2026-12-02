@@ -424,3 +424,13 @@ input:focus, select:focus { outline: 2px solid var(--accent); }
 .imp-row { border-radius: 16px; box-shadow: none; border-color: var(--line); }
 .imp-row.pending { border-color: var(--brick); }
 .imp-row.m-dividir { border-color: var(--accent); }
+
+/* Foco: sem o contorno azul padrão no toque; contorno oliva só para teclado. */
+button:focus, a:focus, .link:focus { outline: none; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Ícone de recorrência (SVG de traço) */
+.ic { width: 1.05em; height: 1.05em; vertical-align: -.16em; flex: none; }
+.tag .ic { width: 14px; height: 14px; color: var(--brick); vertical-align: -2px; }
+.empty-icon .ic { width: 44px; height: 44px; color: var(--accent); }
+.rec-toggle .ic { margin-right: 4px; }
