@@ -1,0 +1,236 @@
+// Estado e utilidades de interface compartilhados pelas telas.
+import * as api from './api.js';
+import { parseMoney, fmt, splitEqual, splitPercent, centsToInput, toCents } from './money.js';
+
+export const $ = (sel, el = document) => el.querySelector(sel);
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+export const pad = (n) => String(n).padStart(2, '0');
+export const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+export const currentMonth = () => todayISO().slice(0, 7);
+export const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+export const shortDate = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+/* ---------- estado ---------- */
+
+export const state = {
+  me: null,          // { key, nome, email }
+  people: [],        // [{ key, nome }]
+  categorias: [],
+  moeda: 'CAD',
+  planilhaUrl: '',
+  month: currentMonth(),
+  view: null,        // resposta de getMonth
+  loading: false,
+  recurring: null    // cache da lista de recorrências
+};
+
+/** Ganchos preenchidos pelo app.js (evita import circular). */
+export const hooks = { renderView: () => {}, renderLogin: () => {} };
+
+export const plainName = (key) => state.people.find((p) => p.key === key)?.nome || key;
+export const nameOf = (key) => (key === state.me?.key ? 'Você' : plainName(key));
+export const other = (key) => (key === 'rafael' ? 'esposa' : 'rafael');
+export const catIcon = (nome) => state.categorias.find((c) => c.nome === nome)?.icone || '🧾';
+
+/* ---------- avisos e erros ---------- */
+
+let toastTimer;
+export function toast(msg, kind = '') {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = `toast show ${kind}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.className = 'toast'; }, 3200);
+}
+
+export function handleError(err) {
+  if (err.code === 'AUTH' || err.code === 'FORBIDDEN') {
+    api.clearSession();
+    if (sheet().open) sheet().close();
+    hooks.renderLogin(err.message);
+    return;
+  }
+  const msg = err.message || 'Algo deu errado.';
+  // Com um formulário aberto, o toast ficaria atrás do <dialog>: mostra no próprio formulário.
+  const formError = sheet().open && $('#form-error', sheet());
+  if (formError) formError.textContent = msg;
+  else toast(msg, 'error');
+}
+
+/* ---------- dados do mês ---------- */
+
+export function cachedView(month) {
+  try { return JSON.parse(localStorage.getItem(`bf.view.${month}`) || 'null'); } catch { return null; }
+}
+
+export function setView(view) {
+  if (!view) return;
+  localStorage.setItem(`bf.view.${view.month}`, JSON.stringify(view));
+  if (view.month === state.month) { state.view = view; hooks.renderView(); }
+}
+
+/* ---------- bottom sheet ---------- */
+
+const sheet = () => $('#sheet');
+
+export function openSheet(html, onReady, { tall = false } = {}) {
+  const s = sheet();
+  s.classList.toggle('tall', tall);
+  s.innerHTML = `<div class="sheet-inner">${html}</div>`;
+  if (!s.open) s.showModal();
+  onReady?.(s);
+}
+
+export const closeSheet = () => sheet().close();
+export const sheetOpen = () => sheet().open;
+
+export function initSheet() {
+  sheet().addEventListener('click', (ev) => {
+    if (ev.target === sheet()) closeSheet(); // toque fora do conteúdo
+    if (ev.target.closest('[data-close]')) closeSheet();
+  });
+}
+
+/** Chama a API com o mês atual, fecha o formulário e atualiza a tela. */
+export async function mutate(action, payload, okMsg, btn, { keepOpen = false } = {}) {
+  const label = btn?.textContent;
+  if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
+  try {
+    const res = await api.call(action, { ...payload, month: state.month });
+    if (!keepOpen) closeSheet();
+    setView(res.view);
+    if (okMsg) toast(typeof okMsg === 'function' ? okMsg(res) : okMsg, 'ok');
+    return res;
+  } catch (err) {
+    handleError(err);
+    return null;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+  }
+}
+
+/* ---------- pedaços de formulário ---------- */
+
+export const seg = (name, options, value) => `<div class="seg">${options.map(([v, label]) =>
+  `<label><input type="radio" name="${name}" value="${esc(v)}" ${v === value ? 'checked' : ''}><span>${esc(label)}</span></label>`).join('')}</div>`;
+
+export function currencyOptions(selected) {
+  const list = [...new Set([state.moeda, 'CAD', 'BRL', 'USD', 'EUR', selected].filter(Boolean))];
+  return list.map((m) => `<option ${m === selected ? 'selected' : ''}>${esc(m)}</option>`).join('');
+}
+
+export function categoryChips(selected) {
+  return `<div class="chips">${state.categorias.map((c) => `
+    <label class="chip"><input type="radio" name="categoria" value="${esc(c.nome)}" ${c.nome === selected ? 'checked' : ''}>
+      <span>${esc(c.icone)} ${esc(c.nome)}</span></label>`).join('')}</div>`;
+}
+
+export function categoryOptions(selected) {
+  return `<option value="">Sem categoria</option>` + state.categorias.map((c) =>
+    `<option value="${esc(c.nome)}" ${c.nome === selected ? 'selected' : ''}>${esc(c.icone)} ${esc(c.nome)}</option>`).join('');
+}
+
+export const peopleOptions = () => state.people.map((p) => [p.key, p.key === state.me.key ? 'Você' : p.nome]);
+
+/** Campos de valor + quem pagou + divisão, usados por despesa e recorrência. x = registro existente ou padrão. */
+export function moneyAndSplitHtml(x, editing) {
+  const total = editing ? toCents(x.valor) : 0;
+  const pct = editing && total ? Math.round((toCents(x.parte_rafael) / total) * 10000) / 100 : 50;
+  return `
+    <div class="amount-row">
+      <select name="moeda" class="currency">${currencyOptions(x.moeda)}</select>
+      <input name="valor" class="amount" inputmode="decimal" placeholder="0,00" value="${editing ? centsToInput(total) : ''}" required>
+    </div>
+    <input name="descricao" class="field" placeholder="Descrição (ex.: Mercado)" maxlength="200" value="${esc(x.descricao || '')}" required>
+    <div class="field-label">Categoria</div>
+    ${categoryChips(x.categoria)}
+    <!--date-->
+    <div class="field-label">Quem paga</div>
+    ${seg('pago_por', peopleOptions(), x.pago_por)}
+    <div class="field-label">Divisão</div>
+    ${seg('divisao_tipo', [['igual', 'Igual'], ['percentual', '%'], ['exato', 'Exato']], x.divisao_tipo)}
+    <div class="split-box">
+      <div data-split="igual" class="split-preview"></div>
+      <div data-split="percentual">
+        <div class="split-grid">
+          <label>${esc(plainName('rafael'))} <span class="pct-input"><input name="pct_rafael" inputmode="decimal" value="${esc(String(pct).replace('.', ','))}">%</span></label>
+          <label>${esc(plainName('esposa'))} <span class="pct-other"></span></label>
+        </div>
+        <div class="split-preview"></div>
+      </div>
+      <div data-split="exato">
+        <div class="split-grid">
+          <label>${esc(plainName('rafael'))} <input name="parte_rafael" inputmode="decimal" placeholder="0,00" value="${editing ? centsToInput(toCents(x.parte_rafael)) : ''}"></label>
+          <label>${esc(plainName('esposa'))} <input name="parte_esposa" inputmode="decimal" placeholder="0,00" value="${editing ? centsToInput(toCents(x.parte_esposa)) : ''}"></label>
+        </div>
+        <div class="split-preview"></div>
+      </div>
+    </div>`;
+}
+
+/** Calcula as partes a partir do formulário. Retorna { parts, total } ou { error }. */
+export function computeParts(form) {
+  const total = parseMoney(form.valor.value);
+  const tipo = form.divisao_tipo.value;
+  const payer = form.pago_por.value;
+  if (!total) return { total: 0, error: 'Informe o valor.' };
+  if (tipo === 'igual') return { total, parts: splitEqual(total, payer) };
+  if (tipo === 'percentual') {
+    const pct = Number(String(form.pct_rafael.value).replace(',', '.'));
+    if (!isFinite(pct) || pct < 0 || pct > 100) return { total, error: 'Percentual deve ficar entre 0 e 100.' };
+    return { total, pct, parts: splitPercent(total, pct) };
+  }
+  const r = parseMoney(form.parte_rafael.value) ?? 0;
+  const s = parseMoney(form.parte_esposa.value) ?? 0;
+  if (r + s !== total) {
+    const diff = total - r - s;
+    return { total, parts: { rafael: r, esposa: s }, error: diff > 0 ? `Faltam ${fmt(diff / 100, form.moeda.value)}` : `Passou ${fmt(-diff / 100, form.moeda.value)}` };
+  }
+  return { total, parts: { rafael: r, esposa: s } };
+}
+
+export function updateSplitPreview(form) {
+  const tipo = form.divisao_tipo.value;
+  form.querySelectorAll('[data-split]').forEach((el) => { el.hidden = el.dataset.split !== tipo; });
+  const box = form.querySelector(`[data-split="${tipo}"]`);
+  const preview = box.classList.contains('split-preview') ? box : box.querySelector('.split-preview');
+  const moeda = form.moeda.value;
+  if (tipo === 'percentual') {
+    const pct = Number(String(form.pct_rafael.value).replace(',', '.'));
+    form.querySelector('.pct-other').textContent = isFinite(pct) ? `${String(Math.round((100 - pct) * 100) / 100).replace('.', ',')}%` : '—';
+  }
+  const c = computeParts(form);
+  const err = $('#form-error');
+  if (err) err.textContent = '';
+  if (c.error && !c.parts) { preview.textContent = ''; return; }
+  const line = `${plainName('rafael')}: ${fmt(c.parts.rafael / 100, moeda)} · ${plainName('esposa')}: ${fmt(c.parts.esposa / 100, moeda)}`;
+  preview.innerHTML = c.error ? `<span class="neg">${esc(c.error)}</span>` : esc(line);
+}
+
+/** Lê os campos comuns. Retorna { fields } ou { error }. */
+export function readMoneyAndSplit(form) {
+  const descricao = form.descricao.value.trim();
+  if (!descricao) return { error: 'Informe a descrição.' };
+  const c = computeParts(form);
+  if (c.error) return { error: c.error };
+  return {
+    fields: {
+      descricao,
+      categoria: form.categoria?.value || '',
+      valor: c.total / 100,
+      moeda: form.moeda.value,
+      pago_por: form.pago_por.value,
+      divisao_tipo: form.divisao_tipo.value,
+      parte_rafael: c.parts.rafael / 100,
+      parte_esposa: c.parts.esposa / 100
+    }
+  };
+}
+
+export function wireSplit(form) {
+  const update = () => updateSplitPreview(form);
+  form.addEventListener('input', update);
+  form.addEventListener('change', update);
+  update();
+}
