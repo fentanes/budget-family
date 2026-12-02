@@ -1,0 +1,23 @@
+{
+  "name": "budget-family",
+  "version": "0.2.0",
+  "private": true,
+  "description": "PWA de despesas do casal: Google Sheets + Apps Script + GitHub Pages",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test tests/",
+    "check": "for f in apps-script/*.js docs/js/*.js docs/sw.js; do node --check \"$f\" || exit 1; done",
+    "login": "clasp login",
+    "push": "clasp push -f",
+    "deploy": "sh scripts/deploy.sh",
+    "serve": "python3 -m http.server 8000 -d docs",
+    "icons": "python3 tools/make_icons.py"
+  },
+  "devDependencies": {
+    "@google/clasp": "^3"
+  }
+}

@@ -1,0 +1,8 @@
+node_modules/
+.DS_Store
+# IDs do seu projeto Apps Script (não são senhas, mas não precisam ficar públicos)
+.clasp.json
+.deployment-id
+# Credenciais do clasp ficam em ~/.clasprc.json — nunca copie para cá.
+.clasprc.json
+.claude/
