@@ -9,7 +9,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test tests/",
+    "test": "node --test tests/*.test.mjs",
     "check": "for f in apps-script/*.js docs/js/*.js docs/sw.js; do node --check \"$f\" || exit 1; done",
     "login": "clasp login",
     "push": "clasp push -f",
