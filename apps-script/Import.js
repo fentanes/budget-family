@@ -91,6 +91,7 @@ function importExpenses_(p, user) {
     e.criado_por = user.person;
     e.criado_em = now;
     e.atualizado_em = now;
+    e.atualizado_por = user.person;
     rows.push(e);
   });
 

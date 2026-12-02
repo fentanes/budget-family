@@ -2,15 +2,19 @@ import { GOOGLE_CLIENT_ID } from './config.js';
 import * as api from './api.js';
 import { centsToInput, fmt, parseMoney, setDefaultCurrency, toCents } from './money.js';
 import {
-  $, esc, ICON_REPEAT, cap, todayISO, currentMonth, state, hooks, plainName, nameOf, other, catIcon,
-  handleError, cachedView, setView, openSheet, closeSheet, sheetOpen, initSheet, mutate,
-  seg, currencyOptions, peopleOptions, moneyAndSplitHtml, readMoneyAndSplit, wireSplit
+  $, esc, ICON_REPEAT, cap, todayISO, state, hooks, plainName, nameOf, other, catIcon,
+  handleError, cachedFeed, setFeed, feedQuery, openSheet, closeSheet, sheetOpen, initSheet, mutate, toast,
+  seg, currencyOptions, peopleOptions, amountHtml, descHtml, categoryChips, splitHtml, computeParts,
+  readMoneyAndSplit, wireSplit, suggestCategory
 } from './ui.js';
-import { openRecurringList, openRecurringById, scheduleHtml, wireSchedulePreview, readRecurring, saveRecurring } from './recurring-ui.js';
+import { openRecurringById, scheduleHtml, wireSchedulePreview, readRecurring, saveRecurring } from './recurring-ui.js';
 import { parseReceipt, photoToJpegBase64 } from './receipt.js';
 import { openImport } from './import-ui.js';
 
 const app = $('#app');
+const ICON_SEARCH = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/></svg>';
+const ICON_CAMERA = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h1a2 2 0 0 0 2 -2a1 1 0 0 1 1 -1h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2"/><path d="M9 13a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg>';
+const ICON_CHART = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M15 9a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M9 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/></svg>';
 
 const addMonths = (ym, n) => {
   const [y, m] = ym.split('-').map(Number);
@@ -28,6 +32,9 @@ const dayLabel = (iso) => {
   return cap(new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' })
     .format(new Date(Date.UTC(y, m - 1, d))));
 };
+const yesterdayISO = () => { const d = new Date(Date.now() - 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const dateChip = (iso) => (iso === todayISO() ? 'Hoje' : iso === yesterdayISO() ? 'Ontem' : `${iso.slice(8, 10)}/${iso.slice(5, 7)}`);
+const whoName = (key) => (key === 'auto' ? 'Recorrência' : key === state.me?.key ? 'Você' : plainName(key));
 
 function applyBoot(boot) {
   state.me = boot.me;
@@ -39,9 +46,15 @@ function applyBoot(boot) {
 
 /* ---------- inicialização ---------- */
 
+// Estado da tela principal (declarado antes do init(), que já usa estas variáveis).
+let searchOpen = false;
+let searchTimer;
+let loadingMore = false;
+let moreObserver;
+
 hooks.renderView = renderView;
 hooks.renderLogin = renderLogin;
-hooks.goToMonth = (month) => { state.month = month; state.view = null; loadMonth(); };
+hooks.showMonth = showMonth;
 initSheet();
 init();
 
@@ -52,14 +65,15 @@ function init() {
   const s = api.getSession();
   if (!s) return renderLogin();
   applyBoot(s.boot);
+  state.feed = cachedFeed();
   renderShell();
-  loadMonth();
+  loadFeed();
   api.call('bootstrap').then((boot) => { applyBoot(boot); api.updateBoot(boot); renderView(); }).catch(handleError);
 }
 
 // Ao voltar para o app (ex.: trocou de app no iPhone), atualiza os dados.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && state.me && !sheetOpen()) loadMonth();
+  if (document.visibilityState === 'visible' && state.me && !sheetOpen()) loadFeed();
 });
 
 /* ---------- login ---------- */
@@ -120,60 +134,109 @@ async function finishLogin(idToken) {
   try {
     const s = await api.login(idToken);
     applyBoot(s.boot);
-    state.month = currentMonth();
-    state.view = null;
+    state.feed = null;
     renderShell();
-    loadMonth();
+    loadFeed();
   } catch (err) {
     renderLogin(err.message);
   }
 }
 
-/* ---------- tela principal ---------- */
+/* ---------- tela principal: lista contínua ---------- */
 
 function renderShell() {
   app.innerHTML = `
     <header class="topbar">
-      <button class="icon-btn" data-act="prev-month" aria-label="Mês anterior">‹</button>
-      <button class="month-title" data-act="this-month" id="month-title"></button>
-      <button class="icon-btn" data-act="next-month" aria-label="Próximo mês">›</button>
+      <h1 class="brand" id="brand">Budget Family</h1>
+      <button class="icon-btn" data-act="search" aria-label="Buscar">${ICON_SEARCH}</button>
       <button class="avatar" data-act="menu" aria-label="Menu" id="avatar"></button>
     </header>
+    <div class="searchbar" id="searchbar" hidden>
+      <input type="search" id="search" class="field" placeholder="Buscar: Costco, aniversário, 54,90…" autocomplete="off" enterkeyhint="search">
+      <button class="link" data-act="search-close">Fechar</button>
+    </div>
     <main class="content" id="content"></main>
     <button class="fab" data-act="new-expense" aria-label="Nova despesa">+</button>`;
+  $('#search').addEventListener('input', (ev) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => setFilter({ q: ev.target.value.trim() }), 350);
+  });
   renderView();
 }
 
-async function loadMonth() {
-  const month = state.month;
-  if (!state.view || state.view.month !== month) state.view = cachedView(month);
+/** Recarrega a lista (os meses já carregados, com o filtro atual). */
+async function loadFeed() {
   state.loading = true;
   renderView();
+  const q = feedQuery();
   try {
-    const view = await api.call('getMonth', { month });
-    if (month === state.month) state.loading = false;
-    setView(view);
+    setFeed(await api.call('getFeed', q));
   } catch (err) {
+    handleError(err);
+  } finally {
     state.loading = false;
     renderView();
-    handleError(err);
   }
+}
+
+async function loadMore() {
+  if (loadingMore || !state.feed?.more) return;
+  loadingMore = true;
+  const f = state.feed;
+  try {
+    const page = await api.call('getFeed', { ...feedQuery(), offset: f.months.length, count: 3 });
+    if (state.feed !== f) return; // a lista mudou enquanto carregava
+    state.count = f.months.length + page.months.length;
+    setFeed({ ...page, months: [...f.months, ...page.months], offset: 0 });
+  } catch (err) {
+    handleError(err);
+  } finally {
+    loadingMore = false;
+  }
+}
+
+function setFilter(change) {
+  Object.assign(state.filter, change);
+  state.count = 3;
+  state.feed = null;
+  window.scrollTo(0, 0);
+  loadFeed();
+}
+
+/** Garante que o mês apareça na lista e rola até ele (ex.: depois de importar). */
+async function showMonth(ym) {
+  const has = () => state.feed?.months.some((m) => m.month === ym);
+  if (!has() && state.feed?.more) { state.count = 24; await loadFeed(); }
+  document.getElementById(`m-${ym}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function renderView() {
   const content = $('#content');
   if (!content) return;
-  $('#month-title').innerHTML = `${esc(monthLabel(state.month))}${state.loading ? ' <span class="dot-loading"></span>' : ''}`;
   $('#avatar').textContent = (state.me?.nome || '?').charAt(0).toUpperCase();
-  const v = state.view;
-  if (!v) { content.innerHTML = '<div class="splash"><div class="spinner"></div></div>'; return; }
-  content.innerHTML = balanceCard(v.balance) + quickActions() + summaryCard(v.totals) + listHtml(v);
+  $('#brand').innerHTML = state.filter.grupo ? esc(state.filter.grupo) : 'Budget Family';
+  $('#searchbar').hidden = !searchOpen;
+  const f = state.feed;
+  if (!f) { content.innerHTML = '<div class="splash"><div class="spinner"></div></div>'; return; }
+
+  const top = state.filter.grupo ? groupCard(f) : balanceCard(f.balance);
+  content.innerHTML = top + activityBanner(f.activity) + groupChips(f.grupos)
+    + (state.filter.q || state.filter.grupo ? '' : quickActions())
+    + (state.loading ? '<div class="dot-line"><span class="dot-loading"></span></div>' : '')
+    + feedHtml(f);
+  observeMore();
+}
+
+function observeMore() {
+  moreObserver?.disconnect();
+  const el = $('#more-sentinel');
+  if (!el || !('IntersectionObserver' in window)) return;
+  moreObserver = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) loadMore(); }, { rootMargin: '400px' });
+  moreObserver.observe(el);
 }
 
 function quickActions() {
-  return `<nav class="quick">
-      <button class="quick-btn" data-act="import"><span>📄</span>Importar extrato</button>
-    </nav>`;
+  return `<nav class="quick"><button class="quick-btn" data-act="import"><span>📄</span>Importar extrato</button></nav>`;
 }
 
 function balanceCard(balance) {
@@ -187,7 +250,7 @@ function balanceCard(balance) {
     const creditor = b.rafael > 0 ? 'rafael' : 'esposa';
     const debtor = other(creditor);
     const amt = fmt(Math.abs(b.rafael), b.moeda);
-    if (me === debtor) return `<div class="balance-line owe">Você deve <strong>${amt}</strong> a ${esc(plainName(creditor))}</div>`;
+    if (me === debtor) return `<div class="balance-line owe">Você deve a ${esc(plainName(creditor))} <strong>${amt}</strong></div>`;
     return `<div class="balance-line owed">${esc(plainName(debtor))} te deve <strong>${amt}</strong></div>`;
   }).join('');
   return `<section class="card balance">
@@ -196,43 +259,86 @@ function balanceCard(balance) {
     </section>`;
 }
 
-function summaryCard(totals) {
-  const moedas = Object.keys(totals || {});
-  if (!moedas.length) return '';
+/** Com um grupo filtrado: quanto o grupo custou e quem deve dentro dele. */
+function groupCard(f) {
   const me = state.me.key;
-  const rows = moedas.map((m) => {
-    const t = totals[m];
-    return `<div class="summary-row">
-        <div><span class="muted small">Total do mês</span><strong>${fmt(t.total, m)}</strong></div>
-        <div><span class="muted small">Sua parte</span><strong>${fmt(t.parte[me], m)}</strong></div>
-        <div><span class="muted small">Você pagou</span><strong>${fmt(t.pago[me], m)}</strong></div>
-      </div>`;
-  }).join('');
-  return `<section class="card summary">${rows}</section>`;
+  const r = f.resumo || { totals: {}, balance: [] };
+  const rows = Object.entries(r.totals).map(([m, t]) => {
+    const b = r.balance.find((x) => x.moeda === m);
+    let who = 'Dividido certinho';
+    if (b && Math.abs(b.rafael) >= 0.005) {
+      const creditor = b.rafael > 0 ? 'rafael' : 'esposa';
+      who = creditor === me ? `${plainName(other(me))} te deve ${fmt(Math.abs(b.rafael), m)} neste grupo`
+        : `Você deve ${fmt(Math.abs(b.rafael), m)} neste grupo`;
+    }
+    return `<div class="balance-line">Gasto total <strong>${fmt(t.total, m)}</strong></div>
+      <div class="group-sub">Sua parte ${fmt(t.parte[me], m)} · ${esc(who)}</div>`;
+  }).join('') || '<div class="balance-line">Nenhuma despesa neste grupo.</div>';
+  return `<section class="card balance">
+      <div class="card-label">Grupo</div>${rows}
+      <button class="btn ghost small" data-act="group" data-g="">Ver tudo</button>
+    </section>`;
 }
 
-function listHtml(v) {
-  const items = [
-    ...v.expenses.map((e) => ({ kind: 'e', ...e })),
-    ...v.settlements.map((s) => ({ kind: 's', ...s }))
-  ].sort((a, b) => (a.data !== b.data ? (a.data < b.data ? 1 : -1) : (a.criado_em < b.criado_em ? 1 : -1)));
+function activityBanner(list) {
+  if (!list?.length || state.filter.q || state.filter.grupo) return '';
+  const people = [...new Set(list.map((a) => whoName(a.por)))];
+  const n = list.length;
+  return `<button class="activity" data-act="activity">
+      <span class="activity-dot"></span>
+      <span><strong>${esc(people.join(' e '))}</strong> ${people.length > 1 ? 'fizeram' : 'fez'} ${n === 1 ? '1 lançamento' : `${n} lançamentos`} desde sua última visita</span>
+      <span class="activity-go">Ver ›</span>
+    </button>`;
+}
 
-  if (!items.length) {
-    return `<div class="empty"><div class="empty-icon">🧾</div><p>Nenhum lançamento em ${esc(monthLabel(v.month).toLowerCase())}.</p>
+function groupChips(grupos) {
+  if (!grupos?.length || state.filter.q) return '';
+  const g = state.filter.grupo;
+  return `<nav class="group-chips">
+      <button class="gchip ${g ? '' : 'on'}" data-act="group" data-g="">Tudo</button>
+      ${grupos.map((x) => `<button class="gchip ${x === g ? 'on' : ''}" data-act="group" data-g="${esc(x)}">${esc(x)}</button>`).join('')}
+    </nav>`;
+}
+
+function feedHtml(f) {
+  const me = state.me.key;
+  if (!f.months.some((m) => m.expenses.length || m.settlements.length)) {
+    if (state.filter.q) return `<div class="empty"><div class="empty-icon">${ICON_SEARCH}</div><p>Nada encontrado para “${esc(state.filter.q)}”.</p></div>`;
+    return `<div class="empty"><div class="empty-icon">🧾</div><p>Nenhum lançamento ainda.</p>
       <p class="muted small">Toque em + para adicionar uma despesa.</p></div>`;
   }
-
   let html = '';
-  let lastDay = '';
-  for (const it of items) {
-    if (it.data !== lastDay) {
-      if (lastDay) html += '</ul>';
-      html += `<h3 class="day">${esc(dayLabel(it.data))}</h3><ul class="list">`;
-      lastDay = it.data;
+  for (const m of f.months) {
+    const items = [
+      ...m.expenses.map((e) => ({ kind: 'e', ...e })),
+      ...m.settlements.map((s) => ({ kind: 's', ...s }))
+    ].sort((a, b) => (a.data !== b.data ? (a.data < b.data ? 1 : -1) : (a.criado_em < b.criado_em ? 1 : -1)));
+    const stats = Object.entries(m.totals).map(([cur, t]) =>
+      `<span>${fmt(t.total, cur)}</span><span class="muted">sua parte ${fmt(t.parte[me], cur)}</span>`).join('');
+    html += `<section class="month" id="m-${m.month}">
+      <div class="month-head">
+        <h2>${esc(monthLabel(m.month))}</h2>
+        ${m.expenses.length ? `<button class="link small cats-btn" data-act="cats" data-m="${m.month}">${ICON_CHART} Categorias</button>` : ''}
+      </div>
+      ${stats ? `<div class="month-stats">${stats}</div>` : ''}`;
+    if (!items.length) {
+      html += '<p class="muted small month-empty">Nada lançado ainda neste mês.</p>';
+    } else {
+      let lastDay = '';
+      for (const it of items) {
+        if (it.data !== lastDay) {
+          if (lastDay) html += '</ul>';
+          html += `<h3 class="day">${esc(dayLabel(it.data))}</h3><ul class="list">`;
+          lastDay = it.data;
+        }
+        html += it.kind === 'e' ? expenseItem(it) : settlementItem(it);
+      }
+      html += '</ul>';
     }
-    html += it.kind === 'e' ? expenseItem(it) : settlementItem(it);
+    html += '</section>';
   }
-  return html + '</ul><div class="list-end"></div>';
+  if (f.more) html += '<div id="more-sentinel" class="more"><button class="btn ghost small" data-act="more">Carregar meses anteriores</button></div>';
+  return html + '<div class="list-end"></div>';
 }
 
 function expenseItem(e) {
@@ -245,16 +351,16 @@ function expenseItem(e) {
   } else {
     hint = mine > 0 ? `<span class="neg">você deve ${fmt(mine, e.moeda)}</span>` : '<span class="muted">só de ' + esc(plainName(e.pago_por)) + '</span>';
   }
-  const tags = [
+  const extras = [
+    e.grupo && !state.filter.grupo ? `<span class="gtag">${esc(e.grupo)}</span>` : '',
     e.recorrente_id ? `<span class="tag" title="Recorrente">${ICON_REPEAT}</span>` : '',
-    e.import_id ? '<span class="tag" title="Importada do extrato">📄</span>' : '',
-    e.divisao_tipo !== 'igual' && (mine > 0 && theirs > 0) ? ` · ${esc(e.divisao_tipo)}` : ''
+    e.import_id ? '<span class="tag" title="Importada do extrato">📄</span>' : ''
   ].join('');
   return `<li class="item" data-act="edit-expense" data-id="${esc(e.id)}">
       <div class="item-icon">${esc(catIcon(e.categoria))}</div>
       <div class="item-main">
         <div class="item-title">${esc(e.descricao)}</div>
-        <div class="item-sub">${esc(nameOf(e.pago_por))} pagou${tags}</div>
+        <div class="item-sub">${esc(nameOf(e.pago_por))} pagou${extras}${e.nota ? ` · ${esc(e.nota)}` : ''}</div>
       </div>
       <div class="item-amt"><div>${fmt(e.valor, e.moeda)}</div><div class="small">${hint}</div></div>
     </li>`;
@@ -271,6 +377,9 @@ function settlementItem(s) {
     </li>`;
 }
 
+const findExpense = (id) => state.feed?.months.flatMap((m) => m.expenses).find((x) => x.id === id);
+const findSettlement = (id) => state.feed?.months.flatMap((m) => m.settlements).find((x) => x.id === id);
+
 /* ---------- ações ---------- */
 
 app.addEventListener('click', (ev) => {
@@ -278,52 +387,162 @@ app.addEventListener('click', (ev) => {
   if (!el) return;
   const act = el.dataset.act;
   if (act === 'demo-login') return finishLogin('demo');
-  if (act === 'prev-month' || act === 'next-month' || act === 'this-month') {
-    state.month = act === 'this-month' ? currentMonth() : addMonths(state.month, act === 'prev-month' ? -1 : 1);
-    state.view = null;
-    return loadMonth();
+  if (act === 'search') {
+    searchOpen = !searchOpen;
+    renderView();
+    if (searchOpen) $('#search').focus();
+    else if (state.filter.q) { $('#search').value = ''; setFilter({ q: '' }); }
+    return;
   }
+  if (act === 'search-close') { searchOpen = false; $('#search').value = ''; if (state.filter.q) setFilter({ q: '' }); else renderView(); return; }
+  if (act === 'group') return setFilter({ grupo: el.dataset.g || '' });
+  if (act === 'more') return loadMore();
   if (act === 'new-expense') return openExpenseForm();
-  if (act === 'edit-expense') return openExpenseForm(state.view.expenses.find((x) => x.id === el.dataset.id));
+  if (act === 'edit-expense') return openExpenseForm(findExpense(el.dataset.id));
   if (act === 'settle') return openSettlementForm();
-  if (act === 'edit-settlement') return openSettlementForm(state.view.settlements.find((x) => x.id === el.dataset.id));
-  if (act === 'recurring') return openRecurringList();
+  if (act === 'edit-settlement') return openSettlementForm(findSettlement(el.dataset.id));
+  if (act === 'cats') return openCategories(el.dataset.m);
+  if (act === 'activity') return openActivity();
   if (act === 'import') return openImport();
   if (act === 'menu') return openMenu();
 });
 
-/* ---------- formulário de despesa ---------- */
+/* ---------- categorias do mês ---------- */
+
+function openCategories(month, mode = 'total') {
+  const me = state.me.key;
+  const m = state.feed.months.find((x) => x.month === month);
+  const prev = state.feed.months.find((x) => x.month === addMonths(month, -1));
+  const cur = Object.keys(m.totals).includes(state.moeda) ? state.moeda : Object.keys(m.totals)[0];
+  const sum = (list) => {
+    const out = {};
+    for (const e of list || []) {
+      if (e.moeda !== cur) continue;
+      const k = e.categoria || 'Sem categoria';
+      out[k] = (out[k] || 0) + toCents(mode === 'total' ? e.valor : e[`parte_${me}`]);
+    }
+    return out;
+  };
+  const now = sum(m.expenses);
+  const before = prev ? sum(prev.expenses) : null;
+  const rows = Object.entries(now).sort((a, b) => b[1] - a[1]);
+  const max = rows[0]?.[1] || 1;
+  const total = rows.reduce((s, [, v]) => s + v, 0);
+  const bars = rows.map(([cat, v]) => {
+    let delta = '';
+    if (before) {
+      const d = v - (before[cat] || 0);
+      delta = d === 0 ? '<span class="muted">igual</span>'
+        : `<span class="${d > 0 ? 'neg' : 'pos'}">${d > 0 ? '▲' : '▼'} ${fmt(Math.abs(d) / 100, cur)}</span>`;
+    }
+    return `<li class="bar-row">
+        <div class="bar-top"><span>${esc(catIcon(cat === 'Sem categoria' ? '' : cat))} ${esc(cat)}</span><strong>${fmt(v / 100, cur)}</strong></div>
+        <div class="bar"><span style="width:${Math.max(2, Math.round((v / max) * 100))}%"></span></div>
+        <div class="bar-sub"><span class="muted">${Math.round((v / total) * 100)}% do mês</span>${delta ? `${delta}<span class="muted"> vs ${esc(monthLabel(prev.month).toLowerCase())}</span>` : ''}</div>
+      </li>`;
+  }).join('');
+
+  openSheet(`
+    <div class="sheet-head">
+      <button type="button" class="link" data-close>Fechar</button>
+      <h2>${esc(monthLabel(month))}</h2>
+      <span class="spacer"></span>
+    </div>
+    <form id="cat-mode">${seg('modo', [['total', 'Total do casal'], ['minha', 'Sua parte']], mode)}</form>
+    <p class="cat-total">${fmt(total / 100, cur)}</p>
+    <ul class="bars">${bars}</ul>
+    ${before ? '' : '<p class="muted small">Role a lista até o mês anterior para ver a comparação.</p>'}`, (root) => {
+    $('#cat-mode', root).addEventListener('change', (ev) => openCategories(month, ev.target.value));
+  }, { tall: true });
+}
+
+/* ---------- atividade recente ---------- */
+
+function openActivity() {
+  const list = state.feed?.activity || [];
+  const items = list.map((a) => {
+    const when = new Date(a.quando);
+    const hora = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(when);
+    const verb = a.tipo === 'acerto' ? (a.novo ? 'registrou um acerto' : 'alterou um acerto')
+      : a.por === 'auto' ? 'lançou automaticamente' : a.novo ? 'adicionou' : 'alterou';
+    return `<li class="item" data-aid="${esc(a.id)}" data-tipo="${a.tipo}">
+        <div class="item-icon">${a.tipo === 'acerto' ? '💸' : a.por === 'auto' ? ICON_REPEAT : '🧾'}</div>
+        <div class="item-main">
+          <div class="item-title">${esc(a.descricao)}</div>
+          <div class="item-sub">${esc(whoName(a.por))} ${verb} · ${esc(hora)}</div>
+        </div>
+        <div class="item-amt"><div>${fmt(a.valor, a.moeda)}</div></div>
+      </li>`;
+  }).join('');
+  openSheet(`
+    <div class="sheet-head">
+      <button type="button" class="link" data-close>Fechar</button>
+      <h2>Novidades</h2>
+      <span class="spacer"></span>
+    </div>
+    <ul class="list">${items}</ul>
+    <button class="btn primary block" id="act-ok">Ok, vi tudo</button>`, (root) => {
+    root.querySelectorAll('[data-aid]').forEach((li) => li.addEventListener('click', () => {
+      const x = li.dataset.tipo === 'acerto' ? findSettlement(li.dataset.aid) : findExpense(li.dataset.aid);
+      if (!x) return toast('Este lançamento está num mês ainda não carregado.');
+      if (li.dataset.tipo === 'acerto') openSettlementForm(x); else openExpenseForm(x);
+    }));
+    $('#act-ok', root).addEventListener('click', () => { closeSheet(); markSeen(); });
+  }, { tall: true });
+}
+
+function markSeen() {
+  if (state.feed) { state.feed = { ...state.feed, activity: [] }; renderView(); }
+  api.call('markSeen').catch(() => {});
+}
+
+/* ---------- formulário de despesa (lançamento rápido) ---------- */
 
 function openExpenseForm(e) {
   const editing = Boolean(e);
-  const x = e || { data: todayISO(), moeda: state.moeda, pago_por: state.me.key, divisao_tipo: 'igual', categoria: '' };
-  // Só numa despesa nova dá para transformá-la em recorrência (link abaixo da data).
-  const recurringBlock = editing ? '' : `
-    <button type="button" class="link rec-toggle" id="rec-toggle">${ICON_REPEAT} Despesa recorrente? Clique aqui</button>
-    <div id="rec-box" class="rec-box" hidden>${scheduleHtml({ frequencia: 'mensal' }, false)}</div>`;
-  const fields = moneyAndSplitHtml(x, editing).replace('<!--date-->', `
-    <label class="field-label" for="f-data" id="f-data-label">Data</label>
-    <input id="f-data" name="data" type="date" class="field" value="${esc(x.data)}" required>
-    ${recurringBlock}`);
+  const me = state.me.key;
+  const x = e || { data: todayISO(), moeda: state.moeda, pago_por: me, divisao_tipo: 'igual', categoria: '', grupo: state.filter.grupo || '', nota: '' };
+  const payers = [[me, 'Você pagou'], [other(me), `${plainName(other(me))} pagou`]];
+  const groups = state.feed?.grupos || [];
   const origin = e?.recorrente_id
     ? `<p class="note">${ICON_REPEAT} Lançada automaticamente por uma recorrência. Mudanças aqui valem só para esta parcela.
         <button type="button" class="link" id="btn-edit-rule">Editar recorrência</button></p>`
     : e?.import_id ? '<p class="note">📄 Importada do extrato do cartão.</p>' : '';
-  const receipt = editing ? '' : `
-    <label class="btn block receipt-btn">📷 Ler recibo (foto)
-      <input type="file" id="receipt-file" accept="image/*" capture="environment" hidden></label>
-    <p class="note small" id="receipt-status" hidden></p>`;
 
   openSheet(`
     <form id="expense-form" autocomplete="off" novalidate>
       <div class="sheet-head">
         <button type="button" class="link" data-close>Cancelar</button>
         <h2 id="expense-title">${editing ? 'Editar despesa' : 'Nova despesa'}</h2>
-        <span class="spacer"></span>
+        ${editing ? '<span class="spacer"></span>' : `<label class="icon-btn receipt-btn" aria-label="Ler recibo pela câmera">${ICON_CAMERA}
+          <input type="file" id="receipt-file" accept="image/*" capture="environment" hidden></label>`}
       </div>
       ${origin}
-      ${receipt}
-      ${fields}
+      <p class="note small" id="receipt-status" hidden></p>
+      ${amountHtml(x, editing)}
+      ${descHtml(x)}
+      <div class="pills">
+        <button type="button" class="pill" id="pill-cat"></button>
+        <button type="button" class="pill" id="pill-date"></button>
+        <button type="button" class="pill" id="pill-group"></button>
+      </div>
+      ${seg('pago_por', payers, x.pago_por)}
+      <p class="split-line" id="split-line"></p>
+      <button type="button" class="link more-toggle" id="more-toggle">Mais opções</button>
+      <div id="more" class="more-box" ${editing ? '' : 'hidden'}>
+        <div class="field-label">Categoria</div>
+        ${categoryChips(x.categoria)}
+        <label class="field-label" for="f-data" id="f-data-label">Data</label>
+        <input id="f-data" name="data" type="date" class="field" value="${esc(x.data)}" required>
+        ${editing ? '' : `<button type="button" class="link rec-toggle" id="rec-toggle">${ICON_REPEAT} Despesa recorrente? Clique aqui</button>
+        <div id="rec-box" class="rec-box" hidden>${scheduleHtml({ frequencia: 'mensal' }, false)}</div>`}
+        <label class="field-label" for="f-grupo">Grupo</label>
+        <input id="f-grupo" name="grupo" class="field" list="grupos-dl" maxlength="60" placeholder="Nenhum (ex.: Férias Rio)" value="${esc(x.grupo || '')}">
+        <datalist id="grupos-dl">${groups.map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
+        ${splitHtml(x, editing)}
+        <label class="field-label" for="f-nota">Nota</label>
+        <textarea id="f-nota" name="nota" class="field" rows="2" maxlength="500" placeholder="Opcional">${esc(x.nota || '')}</textarea>
+      </div>
       <p class="error-msg" id="form-error"></p>
       <button type="submit" class="btn primary block">Salvar</button>
       ${editing ? '<button type="button" class="btn danger block" id="btn-delete">Excluir despesa</button>' : ''}
@@ -332,6 +551,50 @@ function openExpenseForm(e) {
     const submit = form.querySelector('[type=submit]');
     wireSplit(form);
     let recurring = false;
+    let catTouched = editing && Boolean(x.categoria);
+
+    const refresh = () => {
+      const cat = form.categoria?.value || '';
+      $('#pill-cat', root).innerHTML = cat ? `${esc(catIcon(cat))} ${esc(cat)}` : 'Categoria';
+      $('#pill-cat', root).classList.toggle('empty', !cat);
+      $('#pill-date', root).textContent = recurring ? `A partir de ${dateChip(form.data.value || todayISO())}` : dateChip(form.data.value || todayISO());
+      const g = form.grupo.value.trim();
+      $('#pill-group', root).textContent = g || 'Grupo';
+      $('#pill-group', root).classList.toggle('empty', !g);
+      $('#pill-group', root).hidden = !g && !groups.length && !editing;
+      const c = computeParts(form);
+      const cur = form.moeda.value;
+      let line = '';
+      if (c.parts && !c.error) {
+        const mineP = c.parts[me];
+        const theirs = c.parts[other(me)];
+        line = form.divisao_tipo.value === 'igual'
+          ? `Dividido igual · ${fmt(theirs / 100, cur)} cada`
+          : `Você ${fmt(mineP / 100, cur)} · ${plainName(other(me))} ${fmt(theirs / 100, cur)}`;
+      } else if (c.error && c.total) line = c.error;
+      $('#split-line', root).textContent = line;
+    };
+    form.addEventListener('input', refresh);
+    form.addEventListener('change', (ev) => { if (ev.target.name === 'categoria') catTouched = true; refresh(); });
+    // Sugere a categoria pelo nome (histórico do casal ou regras), até a pessoa escolher uma.
+    form.descricao.addEventListener('input', () => {
+      if (catTouched) return;
+      const sug = suggestCategory(form.descricao.value);
+      form.querySelectorAll('input[name=categoria]').forEach((r) => { r.checked = r.value === sug; });
+      refresh();
+    });
+    const toggleMore = () => openMore(form, $('#more', root).hidden === false);
+    $('#more-toggle', root).addEventListener('click', toggleMore);
+    for (const [pill, target] of [['#pill-cat', '.chips'], ['#pill-date', '#f-data'], ['#pill-group', '#f-grupo']]) {
+      $(pill, root).addEventListener('click', () => {
+        openMore(form, false);
+        const t = $(target, root);
+        t.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (t.matches('input')) setTimeout(() => t.focus(), 250);
+      });
+    }
+    refresh();
+    if (!editing) setTimeout(() => form.valor.focus(), 50);
 
     if (!editing) {
       wireSchedulePreview(form, 'data');
@@ -343,11 +606,12 @@ function openExpenseForm(e) {
         $('#expense-title', root).textContent = recurring ? 'Nova recorrência' : 'Nova despesa';
         submit.textContent = recurring ? 'Salvar recorrência' : 'Salvar';
         $('#form-error').textContent = '';
+        refresh();
       });
       $('#receipt-file', root).addEventListener('change', (ev) => {
         const file = ev.target.files?.[0];
         ev.target.value = ''; // permite escolher a mesma foto de novo
-        if (file) readReceiptInto(form, file, $('#receipt-status', root));
+        if (file) readReceiptInto(form, file, $('#receipt-status', root)).then(refresh);
       });
     }
 
@@ -362,8 +626,8 @@ function openExpenseForm(e) {
       const r = readMoneyAndSplit(form);
       if (r.error) { $('#form-error').textContent = r.error; return; }
       if (!form.data.value) { $('#form-error').textContent = 'Informe a data.'; return; }
-      mutate('saveExpense', { expense: { ...r.fields, data: form.data.value, id: e?.id } },
-        editing ? 'Despesa atualizada' : 'Despesa adicionada', submit);
+      const expense = { ...r.fields, data: form.data.value, grupo: form.grupo.value.trim(), nota: form.nota.value.trim(), id: e?.id };
+      mutate('saveExpense', { expense }, editing ? 'Despesa atualizada' : 'Despesa adicionada', submit);
     });
     $('#btn-edit-rule', root)?.addEventListener('click', () => openRecurringById(e.recorrente_id));
     $('#btn-delete', root)?.addEventListener('click', (ev) => {
@@ -371,6 +635,13 @@ function openExpenseForm(e) {
       mutate('deleteExpense', { id: e.id }, 'Despesa excluída', ev.currentTarget);
     });
   });
+}
+
+/** Abre/fecha o "Mais opções" (close = true fecha). */
+function openMore(form, close) {
+  const box = form.querySelector('#more');
+  box.hidden = Boolean(close);
+  form.querySelector('#more-toggle').textContent = close ? 'Mais opções' : 'Menos opções';
 }
 
 /** Foto do recibo → OCR no Google Drive (via Apps Script) → preenche valor, data e loja. */
@@ -388,7 +659,7 @@ async function readReceiptInto(form, file, status) {
     if (r.valor) { form.valor.value = centsToInput(r.valor); got.push('valor'); }
     if (r.data) { form.data.value = r.data; got.push('data'); }
     if (r.descricao && !form.descricao.value.trim()) { form.descricao.value = r.descricao; got.push('loja'); }
-    form.dispatchEvent(new Event('input')); // atualiza a prévia da divisão
+    form.descricao.dispatchEvent(new Event('input', { bubbles: true })); // sugere categoria e atualiza a divisão
     show(got.length
       ? `✓ Preenchido: ${got.join(', ')}. Confira antes de salvar.`
       : 'Não consegui achar o total nesta foto. Tente com o recibo reto e bem iluminado, ou digite.');
@@ -408,7 +679,7 @@ function openSettlementForm(s) {
   let x = s;
   if (!x) {
     // Sugere o acerto que zera o saldo na moeda padrão (ou na primeira em aberto).
-    const open = (state.view?.balance || []).filter((b) => Math.abs(b.rafael) >= 0.005);
+    const open = (state.feed?.balance || []).filter((b) => Math.abs(b.rafael) >= 0.005);
     const b = open.find((o) => o.moeda === state.moeda) || open[0];
     x = b
       ? { de: b.rafael > 0 ? 'esposa' : 'rafael', valor: Math.abs(b.rafael), moeda: b.moeda }
@@ -476,13 +747,13 @@ function openMenu() {
       ${api.isDemo() ? '<button class="btn block" id="m-reset">Recomeçar demonstração</button>' : ''}
       <button class="btn danger block" id="m-logout">Sair</button>
     </div>`, (root) => {
-    $('#m-refresh', root).addEventListener('click', () => { closeSheet(); loadMonth(); });
+    $('#m-refresh', root).addEventListener('click', () => { closeSheet(); loadFeed(); });
     $('#m-reset', root)?.addEventListener('click', () => {
       localStorage.removeItem('bf.demo.db');
-      Object.keys(localStorage).filter((k) => k.startsWith('bf.view.')).forEach((k) => localStorage.removeItem(k));
-      state.view = null;
+      Object.keys(localStorage).filter((k) => k.startsWith('bf.view.') || k === 'bf.feed').forEach((k) => localStorage.removeItem(k));
+      state.feed = null;
       closeSheet();
-      loadMonth();
+      loadFeed();
     });
     $('#m-logout', root).addEventListener('click', async () => {
       closeSheet();

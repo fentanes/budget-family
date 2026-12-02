@@ -1,6 +1,7 @@
 // Estado e utilidades de interface compartilhados pelas telas.
 import * as api from './api.js';
 import { parseMoney, fmt, splitEqual, splitPercent, centsToInput, toCents } from './money.js';
+import { guessCategory, merchantKey } from './csv.js';
 
 export const $ = (sel, el = document) => el.querySelector(sel);
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -21,8 +22,9 @@ export const state = {
   people: [],        // [{ key, nome }]
   categorias: [],
   moeda: 'CAD',
-  month: currentMonth(),
-  view: null,        // resposta de getMonth
+  feed: null,        // resposta de getFeed: { months, more, balance, grupos, activity, resumo? }
+  filter: { grupo: '', q: '' },
+  count: 3,          // quantos meses (com dados) estão carregados na lista
   loading: false,
   recurring: null    // cache da lista de recorrências
 };
@@ -62,14 +64,40 @@ export function handleError(err) {
 
 /* ---------- dados do mês ---------- */
 
-export function cachedView(month) {
-  try { return JSON.parse(localStorage.getItem(`bf.view.${month}`) || 'null'); } catch { return null; }
+const FEED_CACHE = 'bf.feed';
+const unfiltered = () => !state.filter.grupo && !state.filter.q;
+
+/** O que pedir ao servidor para redesenhar a lista como está agora. */
+export const feedQuery = () => ({ offset: 0, count: state.count, grupo: state.filter.grupo, q: state.filter.q });
+
+export function cachedFeed() {
+  try { return JSON.parse(localStorage.getItem(FEED_CACHE) || 'null'); } catch { return null; }
 }
 
-export function setView(view) {
-  if (!view) return;
-  localStorage.setItem(`bf.view.${view.month}`, JSON.stringify(view));
-  if (view.month === state.month) { state.view = view; hooks.renderView(); }
+/** Guarda a resposta de getFeed (se ainda for do filtro atual) e redesenha. */
+export function setFeed(feed) {
+  if (!feed) return;
+  if ((feed.grupo || '') !== state.filter.grupo || (feed.q || '') !== state.filter.q) return; // resposta velha
+  state.feed = feed;
+  if (unfiltered()) {
+    try { localStorage.setItem(FEED_CACHE, JSON.stringify(feed)); } catch { /* cheio: ignora */ }
+  }
+  hooks.renderView();
+}
+
+/** Todas as despesas carregadas (para sugestões a partir do histórico). */
+export const loadedExpenses = () => (state.feed?.months || []).flatMap((m) => m.expenses);
+
+/** Categoria sugerida pela descrição: primeiro o histórico do casal, depois as regras. */
+export function suggestCategory(desc) {
+  const key = merchantKey(desc);
+  if (key) {
+    const first = key.split(' ')[0];
+    const hit = loadedExpenses().find((e) => e.categoria && merchantKey(e.descricao) === key)
+      || loadedExpenses().find((e) => e.categoria && merchantKey(e.descricao).split(' ')[0] === first);
+    if (hit) return hit.categoria;
+  }
+  return guessCategory(desc, state.categorias.map((c) => c.nome));
 }
 
 /* ---------- bottom sheet ---------- */
@@ -101,9 +129,9 @@ export async function mutate(action, payload, okMsg, btn, { keepOpen = false } =
   const label = btn?.textContent;
   if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
   try {
-    const res = await api.call(action, { ...payload, month: state.month });
+    const res = await api.call(action, { ...payload, feed: feedQuery() });
     if (!keepOpen) closeSheet();
-    setView(res.view);
+    setFeed(res.feed);
     if (okMsg) toast(typeof okMsg === 'function' ? okMsg(res) : okMsg, 'ok');
     return res;
   } catch (err) {
@@ -139,19 +167,31 @@ export const peopleOptions = () => state.people.map((p) => [p.key, p.key === sta
 
 /** Campos de valor + quem pagou + divisão, usados por despesa e recorrência. x = registro existente ou padrão. */
 export function moneyAndSplitHtml(x, editing) {
-  const total = editing ? toCents(x.valor) : 0;
-  const pct = editing && total ? Math.round((toCents(x.parte_rafael) / total) * 10000) / 100 : 50;
   return `
-    <div class="amount-row">
-      <select name="moeda" class="currency">${currencyOptions(x.moeda)}</select>
-      <input name="valor" class="amount" inputmode="decimal" placeholder="0,00" value="${editing ? centsToInput(total) : ''}" required>
-    </div>
-    <input name="descricao" class="field" placeholder="Descrição (ex.: Mercado)" maxlength="200" value="${esc(x.descricao || '')}" required>
+    ${amountHtml(x, editing)}
+    ${descHtml(x)}
     <div class="field-label">Categoria</div>
     ${categoryChips(x.categoria)}
     <!--date-->
     <div class="field-label">Quem paga</div>
     ${seg('pago_por', peopleOptions(), x.pago_por)}
+    ${splitHtml(x, editing)}`;
+}
+
+export const amountHtml = (x, editing) => `
+    <div class="amount-row">
+      <select name="moeda" class="currency">${currencyOptions(x.moeda)}</select>
+      <input name="valor" class="amount" inputmode="decimal" placeholder="0,00" value="${editing ? centsToInput(toCents(x.valor)) : ''}" required>
+    </div>`;
+
+export const descHtml = (x) =>
+  `<input name="descricao" class="field" placeholder="Descrição (ex.: Costco)" maxlength="200" value="${esc(x.descricao || '')}" autocomplete="off" required>`;
+
+/** Tipo de divisão (Igual / % / Exato) com os campos de cada um. */
+export function splitHtml(x, editing) {
+  const total = editing ? toCents(x.valor) : 0;
+  const pct = editing && total ? Math.round((toCents(x.parte_rafael) / total) * 10000) / 100 : 50;
+  return `
     <div class="field-label">Divisão</div>
     ${seg('divisao_tipo', [['igual', 'Igual'], ['percentual', '%'], ['exato', 'Exato']], x.divisao_tipo)}
     <div class="split-box">

@@ -33,7 +33,10 @@ function saveExpense_(p, user) {
     e.criado_por = user.person;
     e.criado_em = now;
   }
+  e.nota = optText_(x.nota, 500);
+  e.grupo = optText_(x.grupo, 60);
   e.atualizado_em = now;
+  e.atualizado_por = user.person;
   writeRow_(SHEETS.DESPESAS, e, row);
 
   return { id: e.id, view: p.month ? getMonth_(p.month) : null };
@@ -111,6 +114,7 @@ function saveSettlement_(p, user) {
     s.criado_em = now;
   }
   s.atualizado_em = now;
+  s.atualizado_por = user.person;
   writeRow_(SHEETS.ACERTOS, s, row);
 
   return { id: s.id, view: p.month ? getMonth_(p.month) : null };

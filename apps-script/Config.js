@@ -19,11 +19,12 @@ var HEADERS = {
     'divisao_tipo', 'parte_rafael', 'parte_esposa', 'recibo_url',
     'recorrente_id', 'criado_por', 'criado_em', 'atualizado_em',
     // Colunas adicionadas depois do MVP (setup() acrescenta no fim se faltarem):
-    'import_id'
+    'import_id', 'nota', 'grupo', 'atualizado_por'
   ],
   Acertos: [
     'id', 'data', 'de', 'para', 'valor', 'moeda', 'nota',
-    'criado_por', 'criado_em', 'atualizado_em'
+    'criado_por', 'criado_em', 'atualizado_em',
+    'atualizado_por'
   ],
   Recorrentes: [
     'id', 'descricao', 'categoria', 'valor', 'moeda', 'pago_por',

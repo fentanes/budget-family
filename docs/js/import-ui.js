@@ -248,7 +248,7 @@ async function save(ctx, btn) {
   const res = await mutate('importExpenses', { items },
     (r) => `${r.created} importada(s)${r.skipped ? ` · ${r.skipped} já existia(m)` : ''}`, btn);
   if (!res) return;
-  // Mostra o mês com a compra mais recente importada.
+  // A lista já volta atualizada; se a compra mais recente for antiga, carrega até ela.
   const latest = items.map((i) => i.data).sort().pop();
-  if (latest && latest.slice(0, 7) !== state.month) hooks.goToMonth(latest.slice(0, 7));
+  if (latest) hooks.showMonth?.(latest.slice(0, 7));
 }

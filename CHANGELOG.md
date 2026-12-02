@@ -2,6 +2,23 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.5.0] - 2026-12-02
+
+### Mudado
+- Tela principal virou uma lista contínua: os meses aparecem um embaixo do outro (com total e "sua parte"), e os anteriores carregam ao rolar. As setas de mês saíram.
+- Nova despesa em modo rápido: valor, descrição e quem pagou. Categoria é sugerida pelo nome (histórico do casal + regras) e a data é hoje; divisão, data, grupo, nota e recorrência ficam em "Mais opções". A câmera do recibo foi para o topo do formulário.
+- Ícone de recorrência em traço (Tabler "repeat") no lugar do emoji; sem contorno azul no "Cancelar".
+
+### Adicionado
+- Busca em todas as despesas (nome, categoria, nota, grupo ou valor), sem ligar para acentos.
+- Grupos (ex.: "Férias Rio"): campo em "Mais opções"; filtro no topo da lista com o gasto total e quem deve dentro do grupo. O saldo geral continua um só.
+- Gráfico por categoria de cada mês (total do casal ou sua parte), comparando com o mês anterior.
+- Novidades: aviso do que a outra pessoa (ou uma recorrência) lançou desde a sua última visita.
+- Nota em cada despesa.
+
+### Planilha
+- Colunas novas `nota`, `grupo` e `atualizado_por` em Despesas e `atualizado_por` em Acertos. Rode `setup()` de novo.
+
 ## [0.4.0] - 2026-12-01
 
 ### Mudado

@@ -3,6 +3,7 @@
 import { splitEqual } from './money.js';
 import { materialize } from './recurring.js';
 import { merchantKey } from './csv.js';
+import { buildFeed, buildActivity, listGroups, computeBalance } from './feed.js';
 
 const DB_KEY = 'bf.demo.db';
 const CATS = [
@@ -21,18 +22,32 @@ function seed() {
   const today = new Date();
   const ym = localISO(today).slice(0, 7);
   const now = new Date().toISOString();
-  const db = { expenses: [], settlements: [], recurring: [] };
-  const add = (dia, descricao, categoria, valor, pago_por) => {
+  // "Última visita" uma hora atrás: o que a esposa lançou aparece como atividade recente.
+  const db = { expenses: [], settlements: [], recurring: [], seen: new Date(Date.now() - 36e5).toISOString() };
+  const monthAgo = (n) => localISO(new Date(today.getFullYear(), today.getMonth() - n, 1)).slice(0, 7);
+  const add = (data, descricao, categoria, valor, pago_por, extra = {}) => {
     const p = splitEqual(c(valor), pago_por);
+    const when = data.slice(0, 7) === ym ? now : `${data}T12:00:00.000Z`;
     db.expenses.push({
-      id: uid('d'), data: `${ym}-${dia}`, descricao, categoria, valor, moeda: 'CAD', pago_por,
+      id: uid('d'), data, descricao, categoria, valor, moeda: 'CAD', pago_por,
       divisao_tipo: 'igual', parte_rafael: p.rafael / 100, parte_esposa: p.esposa / 100,
-      recibo_url: '', recorrente_id: '', import_id: '', criado_por: pago_por, criado_em: now, atualizado_em: now
+      recibo_url: '', recorrente_id: '', import_id: '', nota: '', grupo: '',
+      criado_por: pago_por, criado_em: when, atualizado_em: when, atualizado_por: pago_por, ...extra
     });
   };
-  add('01', 'Aluguel', 'Casa', 2100, 'rafael');
-  add('01', 'Costco', 'Mercado', 187.43, 'esposa');
-  add('01', 'Jantar sushi', 'Restaurante', 64.9, 'rafael');
+  add(`${ym}-01`, 'Aluguel', 'Casa', 2100, 'rafael');
+  add(`${ym}-01`, 'Costco', 'Mercado', 187.43, 'esposa', { nota: 'Compras do mês' });
+  add(`${ym}-01`, 'Jantar sushi', 'Restaurante', 64.9, 'rafael');
+  add(`${monthAgo(1)}-27`, 'Hydro', 'Contas', 55, 'esposa');
+  add(`${monthAgo(1)}-24`, 'Superstore', 'Mercado', 144.32, 'esposa');
+  add(`${monthAgo(1)}-18`, 'Cheryl\'s place', 'Restaurante', 51.06, 'rafael');
+  add(`${monthAgo(1)}-01`, 'Aluguel', 'Casa', 2100, 'rafael');
+  add(`${monthAgo(2)}-12`, 'Hotel Copacabana', 'Viagem', 620, 'rafael', { grupo: 'Férias Rio' });
+  add(`${monthAgo(2)}-10`, 'Passagens', 'Viagem', 1480, 'esposa', { grupo: 'Férias Rio' });
+  add(`${monthAgo(2)}-03`, 'Costco', 'Mercado', 226.66, 'esposa');
+  add(`${monthAgo(2)}-01`, 'Aluguel', 'Casa', 2100, 'rafael');
+  add(`${monthAgo(3)}-15`, 'Walmart', 'Compras', 44, 'esposa');
+  add(`${monthAgo(3)}-01`, 'Aluguel', 'Casa', 2100, 'rafael');
 
   // Financiamento do carro em andamento: 10 de 48 pagas, vence dia 15; começa 2 meses atrás
   // para a demonstração já mostrar as parcelas 11 e 12 lançadas automaticamente.
@@ -112,10 +127,10 @@ function upsert(list, item, prefix) {
   if (item.id) {
     const i = list.findIndex((x) => x.id === item.id);
     if (i < 0) throw fail('Registro não encontrado.', 'NOT_FOUND');
-    list[i] = { ...list[i], ...item, atualizado_em: now };
+    list[i] = { ...list[i], ...item, atualizado_em: now, atualizado_por: 'rafael' };
     return list[i].id;
   }
-  const rec = { ...item, id: uid(prefix), criado_por: 'rafael', criado_em: now, atualizado_em: now };
+  const rec = { ...item, id: uid(prefix), criado_por: 'rafael', criado_em: now, atualizado_em: now, atualizado_por: 'rafael' };
   list.push(rec);
   return rec.id;
 }
@@ -153,8 +168,27 @@ const SAMPLE_RECEIPT = () => {
 export async function handle({ action, payload = {} }) {
   await new Promise((r) => setTimeout(r, 250)); // simula a latência
   const db = load();
+  const res = await dispatch(action, payload, db);
+  const mutations = ['saveExpense', 'deleteExpense', 'saveSettlement', 'deleteSettlement', 'saveRecurring', 'deleteRecurring', 'importExpenses'];
+  if (res && payload.feed && mutations.includes(action)) res.feed = feed(load(), payload.feed);
+  return res;
+}
+
+function feed(db, p = {}) {
+  const out = buildFeed(db.expenses, db.settlements, {
+    offset: Number(p.offset) || 0, count: Number(p.count) || 3, grupo: p.grupo || '', q: p.q || '', today: localISO(new Date())
+  });
+  out.balance = computeBalance(db.expenses, db.settlements);
+  out.grupos = listGroups(db.expenses);
+  out.activity = db.seen ? buildActivity(db.expenses, db.settlements, 'rafael', db.seen) : [];
+  return out;
+}
+
+async function dispatch(action, payload, db) {
   const view = () => (payload.month ? month(db, payload.month) : null);
   switch (action) {
+    case 'getFeed': return feed(db, payload);
+    case 'markSeen': db.seen = new Date().toISOString(); save(db); return { ok: true };
     case 'login': return { ...boot(), session: 'demo', exp: Date.now() + 864e5 * 60 };
     case 'bootstrap': return boot();
     case 'logout': localStorage.removeItem(DB_KEY); return { ok: true };

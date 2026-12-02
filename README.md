@@ -10,6 +10,8 @@ Substituto do Splitwise para um casal. É um PWA instalável no iPhone, e os dad
 ## O que faz
 
 - **Despesas** com divisão igual, por percentual ou em valores exatos.
+- **Lista contínua** de todos os meses, com busca, grupos (ex.: "Férias Rio"), gráfico por categoria e aviso de novidades lançadas pela outra pessoa.
+- **Lançamento rápido:** valor, descrição e quem pagou; categoria sugerida pelo nome e o resto em "Mais opções".
 - **Saldo "quem deve a quem"**, por moeda, e **acertos**.
 - **Recorrentes:** parcela do carro, aluguel, assinaturas. Um gatilho diário lança cada despesa na data. Com nº de parcelas, a descrição vira "Parcela do carro (12/48)" e a regra se encerra sozinha na última. Crie pelo link "🔁 Despesa recorrente? Clique aqui" em Nova despesa; para mudar uma recorrência, abra uma despesa com 🔁 e toque em "Editar recorrência".
 - **Ler recibo pela câmera:** em "Nova despesa", 📷 tira a foto do recibo e o app preenche valor total, data e loja (OCR grátis do Google Drive; a foto é descartada na hora).
@@ -39,6 +41,7 @@ apps-script/            backend, enviado com clasp
   Recurring.js          recorrências e gatilho diário
   Import.js             prévia e gravação do extrato
   Receipt.js            OCR do recibo (Google Drive, arquivo temporário)
+  Feed.js               lista contínua, busca, grupos e novidades
   Setup.js              setup(): abas, migração de colunas, gatilho
 docs/                   frontend publicado no GitHub Pages
   js/app.js             tela principal, despesas, acertos, menu
@@ -46,6 +49,7 @@ docs/                   frontend publicado no GitHub Pages
   js/recurring-ui.js    telas de recorrência
   js/import-ui.js       importação e revisão do extrato
   js/receipt.js         lê total/data/loja do texto do recibo
+  js/feed.js            mesma lógica do Feed.js para o modo demonstração
   js/csv.js             parser de CSV e detecção de colunas (funções puras)
   js/recurring.js       cálculo de datas e parcelas (funções puras)
   js/money.js           centavos, formatação, divisão

@@ -31,18 +31,33 @@ function doPost(e) {
   }
 }
 
+// Ações que alteram dados: com payload.feed, a resposta já traz a lista atualizada.
+var MUTATIONS = {
+  saveExpense: true, deleteExpense: true, saveSettlement: true, deleteSettlement: true,
+  saveRecurring: true, deleteRecurring: true, importExpenses: true
+};
+
 function route_(req) {
   var action = String(req.action || '');
   if (action === 'login') return login_(req.idToken);
 
   var user = requireSession_(req.session);
   var p = req.payload || {};
+  var res = dispatch_(action, p, user);
+  if (MUTATIONS[action] && p.feed && res) res.feed = getFeed_(p.feed, user);
+  return res;
+}
 
+function dispatch_(action, p, user) {
   switch (action) {
     case 'logout':
       return logout_(req.session);
     case 'bootstrap':
       return bootstrap_(user);
+    case 'getFeed':
+      return getFeed_(p, user);
+    case 'markSeen':
+      return markSeen_(user);
     case 'getMonth':
       return getMonth_(p.month);
     case 'saveExpense':
