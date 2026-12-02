@@ -76,8 +76,7 @@ function boot() {
     me: { key: 'rafael', email: 'demo@example.com', nome: 'Rafael' },
     people: [{ key: 'rafael', nome: 'Rafael' }, { key: 'esposa', nome: 'Esposa' }],
     moeda_padrao: 'CAD',
-    categorias: CATS,
-    planilha_url: ''
+    categorias: CATS
   };
 }
 

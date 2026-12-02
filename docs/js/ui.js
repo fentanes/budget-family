@@ -18,7 +18,6 @@ export const state = {
   people: [],        // [{ key, nome }]
   categorias: [],
   moeda: 'CAD',
-  planilhaUrl: '',
   month: currentMonth(),
   view: null,        // resposta de getMonth
   loading: false,

@@ -33,7 +33,6 @@ function applyBoot(boot) {
   state.people = boot.people;
   state.categorias = boot.categorias || [];
   state.moeda = boot.moeda_padrao || 'CAD';
-  state.planilhaUrl = boot.planilha_url || '';
   setDefaultCurrency(state.moeda);
 }
 
@@ -91,7 +90,24 @@ function mountGoogleButton(tries = 0) {
     return;
   }
   g.initialize({ client_id: GOOGLE_CLIENT_ID, callback: onGoogleCredential, ux_mode: 'popup', itp_support: true });
-  g.renderButton($('#gbtn'), { theme: 'filled_blue', size: 'large', shape: 'pill', text: 'signin_with', locale: 'pt-BR', width: 260 });
+  renderGoogleButton();
+}
+
+// O botão do Google acompanha o tema da página: escuro no modo escuro, contornado no claro.
+// (function declaration: é chamada pelo init() antes deste ponto do módulo ser avaliado.)
+function renderGoogleButton() {
+  const box = $('#gbtn');
+  if (!box || !window.google?.accounts?.id) return;
+  const dark = window.matchMedia('(prefers-color-scheme: dark)');
+  if (!renderGoogleButton.watching) {
+    dark.addEventListener('change', renderGoogleButton);
+    renderGoogleButton.watching = true;
+  }
+  box.innerHTML = '';
+  window.google.accounts.id.renderButton(box, {
+    theme: dark.matches ? 'filled_black' : 'outline',
+    size: 'large', shape: 'pill', text: 'signin_with', locale: 'pt-BR', width: 260
+  });
 }
 
 async function onGoogleCredential(resp) {
@@ -393,7 +409,6 @@ function openMenu() {
     <p class="muted center small">${esc(state.me.email)}${api.isDemo() ? ' · modo demonstração' : ''}</p>
     <div class="menu">
       <button class="btn block" id="m-refresh">Atualizar dados</button>
-      ${state.planilhaUrl ? `<a class="btn block" href="${esc(state.planilhaUrl)}" target="_blank" rel="noopener">Abrir planilha</a>` : ''}
       ${api.isDemo() ? '<button class="btn block" id="m-reset">Recomeçar demonstração</button>' : ''}
       <button class="btn danger block" id="m-logout">Sair</button>
     </div>`, (root) => {

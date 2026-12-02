@@ -81,8 +81,7 @@ function bootstrap_(user) {
     me: { key: user.person, email: user.email, nome: cfg['nome_' + user.person] || user.person },
     people: peopleInfo_(cfg),
     moeda_padrao: cfg.moeda_padrao || 'CAD',
-    categorias: listCategories_(),
-    planilha_url: SpreadsheetApp.getActive().getUrl()
+    categorias: listCategories_()
   };
 }
 

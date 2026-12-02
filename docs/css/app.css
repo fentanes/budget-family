@@ -76,7 +76,9 @@ code { font-size: .9em; }
 }
 .login h1 { margin: 8px 0 0; font-size: 28px; }
 .login-logo { width: 88px; height: 88px; border-radius: 22px; box-shadow: var(--shadow); }
-.gbtn { min-height: 48px; margin: 24px 0 8px; display: flex; justify-content: center; }
+/* color-scheme: light evita que o iframe do Google ganhe um fundo branco opaco no modo escuro. */
+.gbtn { min-height: 48px; margin: 24px 0 8px; display: flex; justify-content: center; color-scheme: light; }
+.gbtn iframe { color-scheme: light; background: transparent !important; }
 .link { background: none; border: 0; color: var(--accent); padding: 8px; text-decoration: none; }
 
 /* ---------- topbar ---------- */
