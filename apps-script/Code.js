@@ -34,7 +34,8 @@ function doPost(e) {
 // Ações que alteram dados: com payload.feed, a resposta já traz a lista atualizada.
 var MUTATIONS = {
   saveExpense: true, deleteExpense: true, saveSettlement: true, deleteSettlement: true,
-  saveRecurring: true, deleteRecurring: true, importExpenses: true
+  saveRecurring: true, deleteRecurring: true, importExpenses: true,
+  createGroup: true, deleteGroup: true
 };
 
 function route_(req) {
@@ -86,6 +87,10 @@ function dispatch_(action, p, user) {
       return withLock_(function () { return importExpenses_(p, user); });
     case 'readReceipt':
       return readReceipt_(p);
+    case 'createGroup':
+      return withLock_(function () { return createGroup_(p); });
+    case 'deleteGroup':
+      return withLock_(function () { return deleteGroup_(p); });
     default:
       throw apiError_('Ação desconhecida: ' + action, 'BAD_REQUEST');
   }

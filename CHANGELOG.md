@@ -2,6 +2,12 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.5.1] - 2026-12-02
+
+### Corrigido
+- Navegação entre meses: faixa fixa no topo da lista com todos os meses que têm lançamentos (Dez · Nov · Out…). Tocar num mês pula para ele, e o mês visível fica destacado ao rolar.
+- Grupos sempre visíveis na tela principal (Todos · grupos · ＋ Novo grupo). Dá para criar um grupo pelo nome antes de lançar despesas nele, e excluir um grupo que ainda está vazio. Dentro de um grupo, o + já lança a despesa nele.
+
 ## [0.5.0] - 2026-12-02
 
 ### Mudado

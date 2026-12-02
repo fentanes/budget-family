@@ -26,6 +26,11 @@ const monthLabel = (ym) => {
   const label = new Intl.DateTimeFormat('pt-BR', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, 1)));
   return y === new Date().getFullYear() ? cap(label) : `${cap(label)} ${y}`;
 };
+const MONTH_SHORT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+const monthShort = (ym) => {
+  const [y, m] = ym.split('-').map(Number);
+  return MONTH_SHORT[m - 1] + (y === new Date().getFullYear() ? '' : ` ${String(y).slice(2)}`);
+};
 const dayLabel = (iso) => {
   if (iso === todayISO()) return 'Hoje';
   const [y, m, d] = iso.split('-').map(Number);
@@ -51,6 +56,9 @@ let searchOpen = false;
 let searchTimer;
 let loadingMore = false;
 let moreObserver;
+let monthObserver;
+let activeMonth = '';
+let jumpingUntil = 0;
 
 hooks.renderView = renderView;
 hooks.renderLogin = renderLogin;
@@ -203,10 +211,19 @@ function setFilter(change) {
   loadFeed();
 }
 
-/** Garante que o mês apareça na lista e rola até ele (ex.: depois de importar). */
+/** Garante que o mês apareça na lista e rola até ele (faixa de meses, depois de importar). */
 async function showMonth(ym) {
-  const has = () => state.feed?.months.some((m) => m.month === ym);
-  if (!has() && state.feed?.more) { state.count = 24; await loadFeed(); }
+  const f = state.feed;
+  if (!f) return;
+  if (!f.months.some((m) => m.month === ym)) {
+    const idx = (f.meses || []).indexOf(ym);
+    if (idx < 0 && !f.more) return;
+    state.count = idx >= 0 ? Math.max(state.count, idx + 1) : 120;
+    await loadFeed();
+  }
+  activeMonth = ym;
+  jumpingUntil = Date.now() + 1000;
+  markActiveMonth();
   document.getElementById(`m-${ym}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -220,11 +237,49 @@ function renderView() {
   if (!f) { content.innerHTML = '<div class="splash"><div class="spinner"></div></div>'; return; }
 
   const top = state.filter.grupo ? groupCard(f) : balanceCard(f.balance);
+  if (!f.months.some((m) => m.month === activeMonth)) activeMonth = f.months[0]?.month || '';
   content.innerHTML = top + activityBanner(f.activity) + groupChips(f.grupos)
     + (state.filter.q || state.filter.grupo ? '' : quickActions())
+    + monthStrip(f)
     + (state.loading ? '<div class="dot-line"><span class="dot-loading"></span></div>' : '')
     + feedHtml(f);
   observeMore();
+  observeMonths();
+}
+
+/** Faixa fixa com todos os meses que têm lançamentos; tocar num mês pula para ele. */
+function monthStrip(f) {
+  const list = f.meses || f.months.map((m) => m.month);
+  if (searchOpen || list.length < 2) return '';
+  return `<nav class="month-strip" id="month-strip" aria-label="Meses">
+      ${list.map((ym) => `<button class="mchip ${ym === activeMonth ? 'on' : ''}" data-act="month" data-m="${ym}">${esc(monthShort(ym))}</button>`).join('')}
+    </nav>`;
+}
+
+/** Acompanha a rolagem: o mês que está no topo fica destacado na faixa. */
+function observeMonths() {
+  monthObserver?.disconnect();
+  if (!$('#month-strip') || !('IntersectionObserver' in window)) return;
+  monthObserver = new IntersectionObserver((entries) => {
+    if (Date.now() < jumpingUntil) return;
+    const hit = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+    if (!hit) return;
+    activeMonth = hit.target.id.slice(2);
+    markActiveMonth();
+  }, { rootMargin: '-130px 0px -55% 0px' });
+  document.querySelectorAll('section.month').forEach((el) => monthObserver.observe(el));
+}
+
+function markActiveMonth() {
+  const strip = $('#month-strip');
+  if (!strip) return;
+  let on;
+  strip.querySelectorAll('.mchip').forEach((b) => {
+    const is = b.dataset.m === activeMonth;
+    b.classList.toggle('on', is);
+    if (is) on = b;
+  });
+  if (on) strip.scrollTo({ left: on.offsetLeft - strip.clientWidth / 2 + on.clientWidth / 2, behavior: 'smooth' });
 }
 
 function observeMore() {
@@ -273,7 +328,18 @@ function groupCard(f) {
     }
     return `<div class="balance-line">Gasto total <strong>${fmt(t.total, m)}</strong></div>
       <div class="group-sub">Sua parte ${fmt(t.parte[me], m)} · ${esc(who)}</div>`;
-  }).join('') || '<div class="balance-line">Nenhuma despesa neste grupo.</div>';
+  }).join('');
+  if (!rows) {
+    return `<section class="card balance">
+        <div class="card-label">Grupo</div>
+        <div class="balance-line">Grupo novo, ainda sem despesas.</div>
+        <div class="group-sub">Toque em + para lançar a primeira despesa neste grupo.</div>
+        <div class="group-actions">
+          <button class="btn ghost small" data-act="group" data-g="">Ver tudo</button>
+          <button class="btn ghost small" data-act="del-group">Excluir grupo</button>
+        </div>
+      </section>`;
+  }
   return `<section class="card balance">
       <div class="card-label">Grupo</div>${rows}
       <button class="btn ghost small" data-act="group" data-g="">Ver tudo</button>
@@ -291,13 +357,49 @@ function activityBanner(list) {
     </button>`;
 }
 
+/** Faixa de grupos, sempre visível: Todos · grupos · ＋ Novo grupo. */
 function groupChips(grupos) {
-  if (!grupos?.length || state.filter.q) return '';
+  if (state.filter.q) return '';
   const g = state.filter.grupo;
-  return `<nav class="group-chips">
-      <button class="gchip ${g ? '' : 'on'}" data-act="group" data-g="">Tudo</button>
-      ${grupos.map((x) => `<button class="gchip ${x === g ? 'on' : ''}" data-act="group" data-g="${esc(x)}">${esc(x)}</button>`).join('')}
+  return `<div class="chips-label">Grupos</div>
+    <nav class="group-chips">
+      <button class="gchip ${g ? '' : 'on'}" data-act="group" data-g="">Todos</button>
+      ${(grupos || []).map((x) => `<button class="gchip ${x === g ? 'on' : ''}" data-act="group" data-g="${esc(x)}">${esc(x)}</button>`).join('')}
+      <button class="gchip add" data-act="new-group">＋ Novo grupo</button>
     </nav>`;
+}
+
+function openGroupForm() {
+  openSheet(`
+    <form id="group-form" autocomplete="off" novalidate>
+      <div class="sheet-head">
+        <button type="button" class="link" data-close>Cancelar</button>
+        <h2>Novo grupo</h2>
+        <span class="spacer"></span>
+      </div>
+      <label class="field-label" for="g-nome">Nome do grupo</label>
+      <input id="g-nome" name="nome" class="field" maxlength="60" placeholder="Ex.: Férias Rio, Casa, Bebê" enterkeyhint="done">
+      <p class="muted small">As despesas do grupo continuam no saldo geral de vocês. Dentro do grupo você vê quanto ele custou e quem deve a quem só nele.</p>
+      <p class="error-msg" id="form-error"></p>
+      <button type="submit" class="btn primary block">Criar grupo</button>
+    </form>`, (root) => {
+    const form = $('#group-form', root);
+    form.nome.focus();
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const nome = form.nome.value.trim();
+      if (!nome) { $('#form-error', root).textContent = 'Dê um nome ao grupo.'; return; }
+      const res = await mutate('createGroup', { nome }, null, form.querySelector('[type=submit]'));
+      if (res) { toast(`Grupo “${res.nome}” pronto`, 'ok'); setFilter({ grupo: res.nome }); }
+    });
+  });
+}
+
+async function deleteGroup() {
+  const nome = state.filter.grupo;
+  if (!nome) return;
+  const res = await mutate('deleteGroup', { nome }, 'Grupo excluído');
+  if (res) setFilter({ grupo: '' });
 }
 
 function feedHtml(f) {
@@ -397,6 +499,9 @@ app.addEventListener('click', (ev) => {
   if (act === 'search-close') { searchOpen = false; $('#search').value = ''; if (state.filter.q) setFilter({ q: '' }); else renderView(); return; }
   if (act === 'group') return setFilter({ grupo: el.dataset.g || '' });
   if (act === 'more') return loadMore();
+  if (act === 'month') return showMonth(el.dataset.m);
+  if (act === 'new-group') return openGroupForm();
+  if (act === 'del-group') return deleteGroup();
   if (act === 'new-expense') return openExpenseForm();
   if (act === 'edit-expense') return openExpenseForm(findExpense(el.dataset.id));
   if (act === 'settle') return openSettlementForm();

@@ -455,10 +455,28 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .group-chips::-webkit-scrollbar { display: none; }
 .gchip { flex: none; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 999px; padding: 7px 14px; font-size: 14px; font-weight: 600; }
 .gchip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.gchip.add { border-style: dashed; border-color: var(--accent); color: var(--accent); background: transparent; }
+.chips-label { margin: 4px 4px 6px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.group-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* faixa de meses: fica presa logo abaixo do topo enquanto a lista rola */
+.month-strip {
+  position: sticky; top: calc(56px + var(--safe-top)); z-index: 3;
+  display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+  margin: 8px -16px 0; padding: 8px 16px;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
+.month-strip::-webkit-scrollbar { display: none; }
+.mchip {
+  flex: none; min-width: 52px; border: 1px solid var(--line); background: var(--card); color: var(--text);
+  border-radius: 12px; padding: 7px 12px; font-size: 14px; font-weight: 700;
+}
+.mchip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .gtag { margin-left: 6px; font-size: 11px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 7px; }
 .group-sub { font-size: 14px; color: rgba(244, 237, 224, .8); }
 
-.month { margin-top: 18px; scroll-margin-top: calc(70px + var(--safe-top)); }
+.month { margin-top: 18px; scroll-margin-top: calc(112px + var(--safe-top)); }
 .month-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 4px; }
 .month-head h2 { margin: 0; font-family: var(--display); font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
 .cats-btn { display: inline-flex; align-items: center; gap: 4px; padding: 4px 0; }

@@ -37,6 +37,13 @@ const cases = [
 test('feed: app e Apps Script dão o mesmo resultado', () => {
   for (const o of cases) assert.deepEqual(plain(gas.buildFeed_(EXPS, SETS, o)), plain(buildFeed(EXPS, SETS, o)), JSON.stringify(o));
   assert.deepEqual(plain(gas.listGroups_(EXPS)), listGroups(EXPS));
+  assert.deepEqual(plain(gas.listGroups_(EXPS, ['Casa', 'Férias Rio', 'Bebê'])), listGroups(EXPS, ['Casa', 'Férias Rio', 'Bebê']));
+});
+
+test('feed: lista todos os meses e grupos criados aparecem antes dos usados', () => {
+  assert.deepEqual(buildFeed(EXPS, SETS, cases[0]).meses, ['2026-12', '2026-11', '2026-10', '2026-09', '2026-08', '2026-06']);
+  assert.deepEqual(listGroups(EXPS, ['Casa', 'Férias Rio', 'Bebê']), ['Bebê', 'Casa', 'Férias Rio']);
+  assert.deepEqual(listGroups([], []), []);
 });
 
 test('feed: paginação por meses com dados, mais recente primeiro', () => {

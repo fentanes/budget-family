@@ -3,7 +3,7 @@
 import { splitEqual } from './money.js';
 import { materialize } from './recurring.js';
 import { merchantKey } from './csv.js';
-import { buildFeed, buildActivity, listGroups, computeBalance } from './feed.js';
+import { buildFeed, buildActivity, listGroups, computeBalance, fold } from './feed.js';
 
 const DB_KEY = 'bf.demo.db';
 const CATS = [
@@ -169,7 +169,7 @@ export async function handle({ action, payload = {} }) {
   await new Promise((r) => setTimeout(r, 250)); // simula a latência
   const db = load();
   const res = await dispatch(action, payload, db);
-  const mutations = ['saveExpense', 'deleteExpense', 'saveSettlement', 'deleteSettlement', 'saveRecurring', 'deleteRecurring', 'importExpenses'];
+  const mutations = ['saveExpense', 'deleteExpense', 'saveSettlement', 'deleteSettlement', 'saveRecurring', 'deleteRecurring', 'importExpenses', 'createGroup', 'deleteGroup'];
   if (res && payload.feed && mutations.includes(action)) res.feed = feed(load(), payload.feed);
   return res;
 }
@@ -179,7 +179,7 @@ function feed(db, p = {}) {
     offset: Number(p.offset) || 0, count: Number(p.count) || 3, grupo: p.grupo || '', q: p.q || '', today: localISO(new Date())
   });
   out.balance = computeBalance(db.expenses, db.settlements);
-  out.grupos = listGroups(db.expenses);
+  out.grupos = listGroups(db.expenses, db.grupos || []);
   out.activity = db.seen ? buildActivity(db.expenses, db.settlements, 'rafael', db.seen) : [];
   return out;
 }
@@ -188,6 +188,20 @@ async function dispatch(action, payload, db) {
   const view = () => (payload.month ? month(db, payload.month) : null);
   switch (action) {
     case 'getFeed': return feed(db, payload);
+    case 'createGroup': {
+      const nome = String(payload.nome || '').trim().slice(0, 60);
+      if (!nome) throw fail('Dê um nome ao grupo.');
+      const all = listGroups(db.expenses, db.grupos || []);
+      const existing = all.find((g) => fold(g) === fold(nome));
+      if (existing) return { nome: existing };
+      db.grupos = [...(db.grupos || []), nome];
+      save(db);
+      return { nome };
+    }
+    case 'deleteGroup':
+      db.grupos = (db.grupos || []).filter((g) => g !== payload.nome);
+      save(db);
+      return { nome: payload.nome };
     case 'markSeen': db.seen = new Date().toISOString(); save(db); return { ok: true };
     case 'login': return { ...boot(), session: 'demo', exp: Date.now() + 864e5 * 60 };
     case 'bootstrap': return boot();

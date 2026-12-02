@@ -16,13 +16,13 @@ function getFeed_(p, user) {
   var settlements = readAll_(SHEETS.ACERTOS);
   var out = buildFeed_(expenses, settlements, {
     offset: Math.max(0, Number(p.offset) || 0),
-    count: Math.min(24, Math.max(1, Number(p.count) || FEED_PAGE)),
+    count: Math.min(120, Math.max(1, Number(p.count) || FEED_PAGE)),
     grupo: optText_(p.grupo, 60),
     q: optText_(p.q, 100),
     today: todayISO_()
   });
   out.balance = computeBalance_(expenses, settlements);
-  out.grupos = listGroups_(expenses);
+  out.grupos = listGroups_(expenses, savedGroups_());
   var seen = PropertiesService.getScriptProperties().getProperty('seen_' + user.person) || '';
   out.activity = seen ? buildActivity_(expenses, settlements, user.person, seen) : [];
   if (!seen) markSeen_(user);
@@ -83,18 +83,53 @@ function buildFeed_(expenses, settlements, o) {
     return { month: m, expenses: me, settlements: ms, totals: monthTotals_(me) };
   });
 
-  var out = { months: months, offset: offset, more: offset + count < all.length, grupo: grupo, q: o.q || '' };
+  var out = { months: months, meses: all, offset: offset, more: offset + count < all.length, grupo: grupo, q: o.q || '' };
   if (grupo) out.resumo = { totals: monthTotals_(exps), balance: computeBalance_(exps, []) };
   return out;
 }
 
-/** Grupos já usados, do mais recente para o mais antigo. */
-function listGroups_(expenses) {
+/**
+ * Grupos para a faixa da tela principal: os criados e ainda sem despesas primeiro
+ * (o mais novo antes), depois os usados, do uso mais recente para o mais antigo.
+ */
+function listGroups_(expenses, saved) {
   var last = {};
   expenses.forEach(function (e) {
     if (e.grupo && (!last[e.grupo] || e.data > last[e.grupo])) last[e.grupo] = e.data;
   });
-  return Object.keys(last).sort(function (a, b) { return last[a] < last[b] ? 1 : -1; });
+  var used = Object.keys(last).sort(function (a, b) { return last[a] < last[b] ? 1 : -1; });
+  var fresh = (saved || []).filter(function (n) { return !last[n]; }).reverse();
+  return fresh.concat(used);
+}
+
+/** Grupos criados pelo botão "Novo grupo" (guardados nas propriedades do script). */
+function savedGroups_() {
+  try {
+    var list = JSON.parse(PropertiesService.getScriptProperties().getProperty('grupos') || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch (err) {
+    return [];
+  }
+}
+
+function createGroup_(p) {
+  var nome = optText_(p.nome, 60);
+  if (!nome) throw apiError_('Dê um nome ao grupo.', 'BAD_REQUEST');
+  var saved = savedGroups_();
+  var existing = listGroups_(readAll_(SHEETS.DESPESAS), saved).filter(function (g) { return fold_(g) === fold_(nome); })[0];
+  if (existing) return { nome: existing };
+  if (saved.length >= 100) throw apiError_('Grupos demais. Exclua algum vazio antes.', 'BAD_REQUEST');
+  saved.push(nome);
+  PropertiesService.getScriptProperties().setProperty('grupos', JSON.stringify(saved));
+  return { nome: nome };
+}
+
+/** Tira o grupo da lista. Se ainda houver despesas com ele, continua aparecendo por elas. */
+function deleteGroup_(p) {
+  var nome = optText_(p.nome, 60);
+  var saved = savedGroups_().filter(function (g) { return g !== nome; });
+  PropertiesService.getScriptProperties().setProperty('grupos', JSON.stringify(saved));
+  return { nome: nome };
 }
 
 /** Lançamentos criados/alterados por outra pessoa (ou pelas recorrências) depois de `seen`. */

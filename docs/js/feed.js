@@ -70,15 +70,16 @@ export function buildFeed(expenses, settlements, o) {
     if (words.length) { me = me.slice(0, Math.max(0, budget)); budget -= me.length; }
     return { month: m, expenses: me, settlements: ms, totals: monthTotals(me) };
   });
-  const out = { months, offset, more: offset + count < all.length, grupo, q: o.q || '' };
+  const out = { months, meses: all, offset, more: offset + count < all.length, grupo, q: o.q || '' };
   if (grupo) out.resumo = { totals: monthTotals(exps), balance: computeBalance(exps, []) };
   return out;
 }
 
-export function listGroups(expenses) {
+export function listGroups(expenses, saved = []) {
   const last = {};
   for (const e of expenses) if (e.grupo && (!last[e.grupo] || e.data > last[e.grupo])) last[e.grupo] = e.data;
-  return Object.keys(last).sort((a, b) => (last[a] < last[b] ? 1 : -1));
+  const used = Object.keys(last).sort((a, b) => (last[a] < last[b] ? 1 : -1));
+  return [...saved.filter((n) => !last[n]).reverse(), ...used];
 }
 
 export function buildActivity(expenses, settlements, me, seen) {
