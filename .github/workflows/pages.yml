@@ -1,6 +1,8 @@
 name: Deploy GitHub Pages
 
 # Publica a pasta docs/ a cada push na main que mexa no frontend.
+# Dois jobs (build → deploy), como no modelo oficial do GitHub: o deploy só começa
+# depois que o artefato terminou de subir.
 on:
   push:
     branches: [main]
@@ -17,17 +19,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
           path: docs
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5
