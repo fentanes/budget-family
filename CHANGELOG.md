@@ -2,6 +2,11 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.4.0] - 2026-12-01
+
+### Mudado
+- Visual novo: creme quente (60%), oliva profundo (30%) e laranja tijolo (10%), com cartão de saldo em destaque, números maiores e modo escuro na mesma paleta. Ícones refeitos nas novas cores.
+
 ## [0.3.0] - 2026-12-01
 
 ### Adicionado

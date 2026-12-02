@@ -1,17 +1,17 @@
 """Gera os ícones PNG do app sem dependências (só a biblioteca padrão).
 
 Uso: python3 tools/make_icons.py
-Desenho: fundo verde com dois círculos sobrepostos (duas pessoas dividindo).
+Desenho: fundo oliva, creme e tijolo com dois círculos sobrepostos (duas pessoas dividindo).
 """
 import struct
 import zlib
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "docs" / "icons"
-BG_TOP = (21, 140, 112)
-BG_BOTTOM = (11, 98, 79)
-LEFT = (255, 255, 255)
-RIGHT = (178, 240, 220)
+BG_TOP = (82, 99, 52)
+BG_BOTTOM = (54, 66, 33)
+LEFT = (244, 237, 224)
+RIGHT = (190, 88, 50)
 SS = 3  # supersampling para bordas suaves
 
 
@@ -41,7 +41,7 @@ def color_at(x, y):
     if in_l:
         col = LEFT
     if in_l and in_r:
-        col = (214, 247, 236)
+        col = (232, 170, 130)
     return col
 
 

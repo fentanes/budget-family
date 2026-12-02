@@ -2,7 +2,7 @@
 // Estratégia "network-first" para os arquivos do próprio site: online sempre pega a
 // versão nova do GitHub Pages; offline usa a cópia salva. Chamadas à API (Apps Script)
 // são de outro domínio e não passam por aqui.
-const CACHE = 'bf-v5';
+const CACHE = 'bf-v6';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/api.js', 'js/money.js', 'js/mock.js', 'js/config.js', 'js/ui.js',

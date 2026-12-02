@@ -1,17 +1,28 @@
+/*
+ * Paleta 60 / 30 / 10
+ *   60% creme quente  → fundos e cartões
+ *   30% oliva profundo → texto, cartão de saldo, botões principais, seleção
+ *   10% laranja tijolo → só o que pede ação ou atenção (botão +, "você deve", acertar)
+ */
 :root {
-  --bg: #f4f6f5;
-  --card: #ffffff;
-  --text: #16201d;
-  --muted: #6b7773;
-  --line: #e3e8e6;
-  --accent: #0f7a63;
-  --accent-ink: #ffffff;
-  --accent-soft: #e2f3ee;
-  --pos: #0f7a63;
-  --neg: #c2410c;
-  --danger: #b42318;
-  --radius: 16px;
-  --shadow: 0 1px 2px rgba(16, 32, 28, .06), 0 4px 16px rgba(16, 32, 28, .05);
+  --bg: #f4ede0;
+  --card: #fbf7ef;
+  --text: #2a2f1f;
+  --muted: #7b7562;
+  --line: #e6dcc8;
+  --accent: #4a5a2e;        /* oliva */
+  --accent-ink: #fbf7ef;
+  --accent-soft: #e7e4cf;
+  --olive-deep: #3a4625;
+  --brick: #b5532e;         /* tijolo */
+  --brick-ink: #fff8f0;
+  --brick-soft: #f3ddcf;
+  --pos: #4f6b2a;
+  --neg: #b5532e;
+  --danger: #a3311c;
+  --radius: 20px;
+  --shadow: 0 1px 2px rgba(58, 52, 30, .06), 0 8px 24px rgba(58, 52, 30, .07);
+  --display: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   color-scheme: light dark;
@@ -19,18 +30,22 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111514;
-    --card: #1b2120;
-    --text: #e9eeec;
-    --muted: #93a09b;
-    --line: #2a3331;
-    --accent: #34b892;
-    --accent-ink: #06231b;
-    --accent-soft: #163a30;
-    --pos: #4cc9a2;
-    --neg: #fb923c;
-    --danger: #f97066;
-    --shadow: none;
+    --bg: #1a1d14;
+    --card: #24281c;
+    --text: #f1eadb;
+    --muted: #a9a38f;
+    --line: #353b29;
+    --accent: #b9c78c;
+    --accent-ink: #1a1d14;
+    --accent-soft: #2f3624;
+    --olive-deep: #3a4625;
+    --brick: #e07a4f;
+    --brick-ink: #1a1d14;
+    --brick-soft: #3d2a1f;
+    --pos: #b9c78c;
+    --neg: #ec8f66;
+    --danger: #f08a73;
+    --shadow: 0 1px 0 rgba(255, 255, 255, .03) inset;
   }
 }
 
@@ -321,3 +336,91 @@ input[type="date"] {
 }
 input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 .chip, .seg label { position: relative; } /* prende os radios escondidos dentro do botão */
+
+
+/* ================= Tema creme · oliva · tijolo ================= */
+
+.month-title, .login h1, .sheet-head h2, .amount, .balance-line strong,
+.summary-row strong, .item-amt > div:first-child { font-family: var(--display); }
+.month-title { font-size: 20px; font-weight: 700; letter-spacing: -.01em; color: var(--text); }
+.icon-btn { color: var(--text); font-size: 26px; }
+.avatar { background: var(--olive-deep); color: #f4ede0; box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px var(--line); }
+
+/* Cartão de saldo: o "herói" da tela, em oliva profundo. */
+.card.balance {
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(244, 237, 224, .14), transparent 55%),
+    linear-gradient(160deg, #4a5a2e, var(--olive-deep));
+  color: #f4ede0; padding: 20px; box-shadow: 0 12px 28px rgba(58, 70, 37, .28);
+}
+.card.balance .card-label { color: rgba(244, 237, 224, .7); text-transform: uppercase; letter-spacing: .08em; font-size: 11px; font-weight: 700; }
+.balance-line { font-size: 17px; }
+.balance-line strong { display: block; font-size: 34px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; margin-top: 2px; }
+.balance-line.owed strong { color: #f4ede0; }
+.balance-line.owe strong { color: #f6b08f; }
+.balance.even .balance-line { color: #f4ede0; }
+.card.balance .btn.primary { background: var(--brick); border-color: var(--brick); color: #fff8f0; margin-top: 10px; }
+.card.balance .btn.ghost { color: #f4ede0; border-color: rgba(244, 237, 224, .5); }
+
+/* Resumo do mês: três números lado a lado. */
+.summary { padding: 14px 16px; }
+.summary-row .muted.small { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+.summary-row strong { font-size: 17px; font-weight: 700; margin-top: 2px; }
+.summary-row > div + div { border-left: 1px solid var(--line); padding-left: 10px; }
+
+.quick-btn { border-radius: 16px; border-color: var(--line); color: var(--text); }
+.quick-btn:active, .item:active { background: var(--accent-soft); }
+
+.day { text-transform: uppercase; letter-spacing: .06em; font-size: 11px; font-weight: 700; margin: 22px 6px 8px; }
+.list { border: 1px solid var(--line); box-shadow: none; }
+.item { padding: 13px 14px; }
+.item-icon { border-radius: 14px; background: var(--accent-soft); }
+.item-title { font-weight: 600; }
+.item-amt > div:first-child { font-weight: 700; }
+.settlement .item-icon { background: var(--brick-soft); }
+
+/* Botão + em tijolo: o único ponto quente da tela. */
+.fab {
+  background: var(--brick); color: var(--brick-ink); border-radius: 22px; font-weight: 300;
+  box-shadow: 0 10px 24px rgba(181, 83, 46, .38);
+}
+.dot-loading { background: var(--brick); }
+.spinner { border-top-color: var(--brick); }
+
+/* Botões e formulários */
+.btn { border-radius: 14px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.danger { color: var(--danger); }
+.link { color: var(--accent); font-weight: 600; }
+.sheet::backdrop { background: rgba(32, 36, 22, .45); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+.sheet-inner { border-radius: 26px 26px 0 0; padding-top: 8px; }
+.sheet-inner::before {
+  content: ""; display: block; width: 40px; height: 5px; border-radius: 3px;
+  background: var(--line); margin: 0 auto 8px;
+}
+.amount, .currency, .field, .split-grid input { background: var(--card); border-color: var(--line); border-radius: 14px; }
+.amount { font-weight: 800; letter-spacing: -.02em; }
+input:focus, select:focus { outline: 2px solid var(--accent); }
+.chip span { border-radius: 999px; }
+.chip input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.seg { background: var(--accent-soft); border-radius: 14px; }
+.seg span { border-radius: 11px; color: var(--muted); }
+.seg input:checked + span { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
+.note { background: var(--accent-soft); color: var(--text); border-radius: 14px; }
+.rec-toggle { color: var(--brick); }
+.rec-box { border-left-color: var(--brick); }
+.receipt-btn { border-style: dashed; border-color: var(--accent); color: var(--accent); background: transparent; }
+
+.toast { background: var(--olive-deep); color: #f4ede0; }
+.toast.ok::before { content: "✓ "; color: #f6b08f; }
+
+/* Login */
+.login { background: radial-gradient(90% 60% at 50% 0%, var(--accent-soft), transparent 70%), var(--bg); }
+.login h1 { font-size: 32px; font-weight: 800; letter-spacing: -.02em; }
+.login-logo { border-radius: 24px; box-shadow: 0 12px 28px rgba(58, 70, 37, .25); }
+.login .btn.primary { background: var(--brick); border-color: var(--brick); color: var(--brick-ink); }
+
+/* Importação */
+.imp-row { border-radius: 16px; box-shadow: none; border-color: var(--line); }
+.imp-row.pending { border-color: var(--brick); }
+.imp-row.m-dividir { border-color: var(--accent); }
