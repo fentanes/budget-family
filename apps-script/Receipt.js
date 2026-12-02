@@ -43,11 +43,34 @@ function readReceipt_(p) {
     return { text: res.getContentText('UTF-8').slice(0, 20000) };
   } catch (e) {
     if (e && e.code) throw e; // já é um apiError_
-    console.error('readReceipt_: ' + e);
+    console.error('readReceipt_: ' + (e && e.stack || e));
     throw apiError_('Não consegui ler o recibo agora. Tente de novo ou digite os dados.', 'ERROR');
   } finally {
     if (fileId) {
       try { Drive.Files.remove(fileId); } catch (e) { console.error('readReceipt_ remove: ' + e); }
     }
+  }
+}
+
+/**
+ * Rode no editor (menu de funções → testarRecibo → Executar) para autorizar o
+ * acesso ao Drive e checar se o OCR funciona. O resultado aparece no registro.
+ */
+function testarRecibo() {
+  var blob = Utilities.newBlob('COSTCO\nTOTAL 12.34\n11/28/2026', 'text/plain', 'teste.txt');
+  var file = Drive.Files.create(
+    { name: 'Budget Family - teste temporário', mimeType: 'application/vnd.google-apps.document' },
+    blob, { fields: 'id' }
+  );
+  try {
+    var res = UrlFetchApp.fetch(
+      'https://www.googleapis.com/drive/v3/files/' + file.id + '/export?mimeType=text%2Fplain',
+      { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true }
+    );
+    console.log('Export HTTP ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
+    if (res.getResponseCode() !== 200) throw new Error('Falhou ao exportar o texto (HTTP ' + res.getResponseCode() + ').');
+    console.log('✅ Leitura de recibo pronta para usar.');
+  } finally {
+    Drive.Files.remove(file.id);
   }
 }

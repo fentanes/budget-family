@@ -309,3 +309,15 @@ summary { color: var(--accent); font-weight: 600; font-size: 14px; cursor: point
 .receipt-btn { display: flex; align-items: center; justify-content: center; cursor: pointer; margin-bottom: 4px; }
 .receipt-btn.busy { opacity: .6; pointer-events: none; }
 #receipt-status { margin-top: 4px; }
+
+/* Formulários no iPhone: só rolam para cima/baixo, nada vaza para os lados. */
+.sheet { overflow: hidden; }
+.sheet-inner { overflow-x: hidden; overscroll-behavior: contain; touch-action: pan-y; }
+.sheet-inner * { max-width: 100%; }
+.currency { font-size: 16px; } /* < 16px faz o iOS dar zoom ao tocar */
+input[type="date"] {
+  -webkit-appearance: none; appearance: none; min-width: 0; width: 100%;
+  color: var(--text); text-align: left;
+}
+input[type="date"]::-webkit-date-and-time-value { text-align: left; }
+.chip, .seg label { position: relative; } /* prende os radios escondidos dentro do botão */
