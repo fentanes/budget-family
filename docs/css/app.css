@@ -239,7 +239,7 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1
 .toast.error { background: var(--danger); color: #fff; }
 
 /* ---------- atalhos da tela principal ---------- */
-.quick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.quick { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 12px; }
 .quick-btn {
   display: flex; align-items: center; gap: 8px; justify-content: center;
   min-height: 48px; border: 1px solid var(--line); border-radius: 14px;
@@ -302,3 +302,10 @@ summary { color: var(--accent); font-weight: 600; font-size: 14px; cursor: point
 .imp-footer .error-msg { margin: 4px 0; min-height: 0; }
 
 .sheet .item-sub { white-space: normal; }
+
+/* Nova despesa: link de recorrência e leitura de recibo */
+.rec-toggle { display: block; padding: 4px 0 10px; font-size: 15px; text-align: left; }
+.rec-box { border-left: 3px solid var(--accent-soft); padding-left: 12px; margin-bottom: 8px; }
+.receipt-btn { display: flex; align-items: center; justify-content: center; cursor: pointer; margin-bottom: 4px; }
+.receipt-btn.busy { opacity: .6; pointer-events: none; }
+#receipt-status { margin-top: 4px; }

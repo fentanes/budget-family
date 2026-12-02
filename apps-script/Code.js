@@ -69,6 +69,8 @@ function route_(req) {
       return importPreview_(p);
     case 'importExpenses':
       return withLock_(function () { return importExpenses_(p, user); });
+    case 'readReceipt':
+      return readReceipt_(p);
     default:
       throw apiError_('Ação desconhecida: ' + action, 'BAD_REQUEST');
   }

@@ -43,14 +43,15 @@ export function detectDelimiter(text) {
 
 /* ---------- datas ---------- */
 
-const MONTHS = {
+export const MONTHS = {
   jan: 1, feb: 2, fev: 2, mar: 3, apr: 4, abr: 4, may: 5, mai: 5, jun: 6, jul: 7,
   aug: 8, ago: 8, sep: 9, set: 9, oct: 10, out: 10, nov: 11, dec: 12, dez: 12
 };
 const pad = (n) => String(n).padStart(2, '0');
 const fullYear = (y) => (y < 100 ? 2000 + y : y);
 
-function iso(y, m, d) {
+/** Monta AAAA-MM-DD validando o dia (31/02 → null). Ano com 2 dígitos = 20xx. */
+export function iso(y, m, d) {
   y = fullYear(Number(y)); m = Number(m); d = Number(d);
   if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31 && y >= 1990 && y <= 2100)) return null;
   const dt = new Date(Date.UTC(y, m - 1, d));

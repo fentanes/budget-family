@@ -11,7 +11,8 @@ Substituto do Splitwise para um casal. É um PWA instalável no iPhone, e os dad
 
 - **Despesas** com divisão igual, por percentual ou em valores exatos.
 - **Saldo "quem deve a quem"**, por moeda, e **acertos**.
-- **Recorrentes:** parcela do carro, aluguel, assinaturas. Um gatilho diário lança cada despesa na data. Com nº de parcelas, a descrição vira "Parcela do carro (12/48)" e a regra se encerra sozinha na última.
+- **Recorrentes:** parcela do carro, aluguel, assinaturas. Um gatilho diário lança cada despesa na data. Com nº de parcelas, a descrição vira "Parcela do carro (12/48)" e a regra se encerra sozinha na última. Crie pelo link "🔁 Despesa recorrente? Clique aqui" em Nova despesa; a lista fica no menu.
+- **Ler recibo pela câmera:** em "Nova despesa", 📷 tira a foto do recibo e o app preenche valor total, data e loja (OCR grátis do Google Drive; a foto é descartada na hora).
 - **Importar extrato do cartão (CSV):**
   - o arquivo é lido no próprio celular;
   - você marca cada compra como **Dividir**, **Só meu** ou **Ignorar**;
@@ -37,12 +38,14 @@ apps-script/            backend, enviado com clasp
   Expenses.js           despesas, acertos, saldo, visão do mês
   Recurring.js          recorrências e gatilho diário
   Import.js             prévia e gravação do extrato
+  Receipt.js            OCR do recibo (Google Drive, arquivo temporário)
   Setup.js              setup(): abas, migração de colunas, gatilho
 docs/                   frontend publicado no GitHub Pages
   js/app.js             tela principal, despesas, acertos, menu
   js/ui.js              estado, bottom sheet e pedaços de formulário
   js/recurring-ui.js    telas de recorrência
   js/import-ui.js       importação e revisão do extrato
+  js/receipt.js         lê total/data/loja do texto do recibo
   js/csv.js             parser de CSV e detecção de colunas (funções puras)
   js/recurring.js       cálculo de datas e parcelas (funções puras)
   js/money.js           centavos, formatação, divisão
@@ -96,6 +99,7 @@ A configuração inicial no Google está em **[SETUP.md](SETUP.md)**.
 - [x] MVP: despesas, divisão, saldo, acertos
 - [x] Despesas recorrentes / parcelas
 - [x] Importar extrato do cartão (CSV)
+- [x] Ler recibo pela câmera (autopreenchimento)
 - [ ] Editar categorias + relatório mensal com gráfico
 - [ ] Foto de recibo no Google Drive
 - [ ] Importador do histórico do Splitwise

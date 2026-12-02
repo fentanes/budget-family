@@ -6,7 +6,8 @@ import {
   handleError, cachedView, setView, openSheet, closeSheet, sheetOpen, initSheet, mutate,
   seg, currencyOptions, peopleOptions, moneyAndSplitHtml, readMoneyAndSplit, wireSplit
 } from './ui.js';
-import { openRecurringList } from './recurring-ui.js';
+import { openRecurringList, openRecurringById, scheduleHtml, wireSchedulePreview, readRecurring, saveRecurring } from './recurring-ui.js';
+import { parseReceipt, photoToJpegBase64 } from './receipt.js';
 import { openImport } from './import-ui.js';
 
 const app = $('#app');
@@ -171,7 +172,6 @@ function renderView() {
 
 function quickActions() {
   return `<nav class="quick">
-      <button class="quick-btn" data-act="recurring"><span>🔁</span>Recorrentes</button>
       <button class="quick-btn" data-act="import"><span>📄</span>Importar extrato</button>
     </nav>`;
 }
@@ -297,43 +297,107 @@ app.addEventListener('click', (ev) => {
 function openExpenseForm(e) {
   const editing = Boolean(e);
   const x = e || { data: todayISO(), moeda: state.moeda, pago_por: state.me.key, divisao_tipo: 'igual', categoria: '' };
+  // Só numa despesa nova dá para transformá-la em recorrência (link abaixo da data).
+  const recurringBlock = editing ? '' : `
+    <button type="button" class="link rec-toggle" id="rec-toggle">🔁 Despesa recorrente? Clique aqui</button>
+    <div id="rec-box" class="rec-box" hidden>${scheduleHtml({ frequencia: 'mensal' }, false)}</div>`;
   const fields = moneyAndSplitHtml(x, editing).replace('<!--date-->', `
-    <label class="field-label" for="f-data">Data</label>
-    <input id="f-data" name="data" type="date" class="field" value="${esc(x.data)}" required>`);
+    <label class="field-label" for="f-data" id="f-data-label">Data</label>
+    <input id="f-data" name="data" type="date" class="field" value="${esc(x.data)}" required>
+    ${recurringBlock}`);
   const origin = e?.recorrente_id
-    ? '<p class="note">🔁 Lançada automaticamente por uma recorrência. Mudanças aqui valem só para esta parcela.</p>'
+    ? `<p class="note">🔁 Lançada automaticamente por uma recorrência. Mudanças aqui valem só para esta parcela.
+        <button type="button" class="link" id="btn-edit-rule">Editar recorrência</button></p>`
     : e?.import_id ? '<p class="note">📄 Importada do extrato do cartão.</p>' : '';
+  const receipt = editing ? '' : `
+    <label class="btn block receipt-btn">📷 Ler recibo (foto)
+      <input type="file" id="receipt-file" accept="image/*" capture="environment" hidden></label>
+    <p class="note small" id="receipt-status" hidden></p>`;
 
   openSheet(`
     <form id="expense-form" autocomplete="off" novalidate>
       <div class="sheet-head">
         <button type="button" class="link" data-close>Cancelar</button>
-        <h2>${editing ? 'Editar despesa' : 'Nova despesa'}</h2>
+        <h2 id="expense-title">${editing ? 'Editar despesa' : 'Nova despesa'}</h2>
         <span class="spacer"></span>
       </div>
       ${origin}
+      ${receipt}
       ${fields}
       <p class="error-msg" id="form-error"></p>
       <button type="submit" class="btn primary block">Salvar</button>
       ${editing ? '<button type="button" class="btn danger block" id="btn-delete">Excluir despesa</button>' : ''}
     </form>`, (root) => {
     const form = $('#expense-form', root);
+    const submit = form.querySelector('[type=submit]');
     wireSplit(form);
-    if (!editing) setTimeout(() => form.valor.focus(), 50);
+    let recurring = false;
 
-    form.addEventListener('submit', (ev) => {
+    if (!editing) {
+      wireSchedulePreview(form, 'data');
+      $('#rec-toggle', root).addEventListener('click', (ev) => {
+        recurring = !recurring;
+        $('#rec-box', root).hidden = !recurring;
+        ev.currentTarget.textContent = recurring ? '✕ Não é recorrente' : '🔁 Despesa recorrente? Clique aqui';
+        $('#f-data-label', root).textContent = recurring ? 'Primeira cobrança' : 'Data';
+        $('#expense-title', root).textContent = recurring ? 'Nova recorrência' : 'Nova despesa';
+        submit.textContent = recurring ? 'Salvar recorrência' : 'Salvar';
+        $('#form-error').textContent = '';
+      });
+      $('#receipt-file', root).addEventListener('change', (ev) => {
+        const file = ev.target.files?.[0];
+        ev.target.value = ''; // permite escolher a mesma foto de novo
+        if (file) readReceiptInto(form, file, $('#receipt-status', root));
+      });
+    }
+
+    form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
+      if (recurring) {
+        const read = readRecurring(form, 'data');
+        if (read.error) { $('#form-error').textContent = read.error; return; }
+        await saveRecurring(read.recurring, submit);
+        return;
+      }
       const r = readMoneyAndSplit(form);
       if (r.error) { $('#form-error').textContent = r.error; return; }
       if (!form.data.value) { $('#form-error').textContent = 'Informe a data.'; return; }
       mutate('saveExpense', { expense: { ...r.fields, data: form.data.value, id: e?.id } },
-        editing ? 'Despesa atualizada' : 'Despesa adicionada', form.querySelector('[type=submit]'));
+        editing ? 'Despesa atualizada' : 'Despesa adicionada', submit);
     });
+    $('#btn-edit-rule', root)?.addEventListener('click', () => openRecurringById(e.recorrente_id));
     $('#btn-delete', root)?.addEventListener('click', (ev) => {
       if (!confirm(`Excluir "${e.descricao}"?`)) return;
       mutate('deleteExpense', { id: e.id }, 'Despesa excluída', ev.currentTarget);
     });
   });
+}
+
+/** Foto do recibo → OCR no Google Drive (via Apps Script) → preenche valor, data e loja. */
+async function readReceiptInto(form, file, status) {
+  const show = (msg) => { status.hidden = false; status.textContent = msg; };
+  const label = form.querySelector('.receipt-btn');
+  label.classList.add('busy');
+  show('Lendo o recibo… (leva uns segundos)');
+  $('#form-error').textContent = '';
+  try {
+    const image = await photoToJpegBase64(file);
+    const { text } = await api.call('readReceipt', { image, mimeType: 'image/jpeg' });
+    const r = parseReceipt(text, todayISO());
+    const got = [];
+    if (r.valor) { form.valor.value = centsToInput(r.valor); got.push('valor'); }
+    if (r.data) { form.data.value = r.data; got.push('data'); }
+    if (r.descricao && !form.descricao.value.trim()) { form.descricao.value = r.descricao; got.push('loja'); }
+    form.dispatchEvent(new Event('input')); // atualiza a prévia da divisão
+    show(got.length
+      ? `✓ Preenchido: ${got.join(', ')}. Confira antes de salvar.`
+      : 'Não consegui achar o total nesta foto. Tente com o recibo reto e bem iluminado, ou digite.');
+  } catch (err) {
+    status.hidden = true;
+    handleError(err);
+  } finally {
+    label.classList.remove('busy');
+  }
 }
 
 /* ---------- formulário de acerto ---------- */
@@ -408,10 +472,12 @@ function openMenu() {
       <button type="button" class="link" data-close>Fechar</button></div>
     <p class="muted center small">${esc(state.me.email)}${api.isDemo() ? ' · modo demonstração' : ''}</p>
     <div class="menu">
+      <button class="btn block" id="m-recurring">🔁 Despesas recorrentes</button>
       <button class="btn block" id="m-refresh">Atualizar dados</button>
       ${api.isDemo() ? '<button class="btn block" id="m-reset">Recomeçar demonstração</button>' : ''}
       <button class="btn danger block" id="m-logout">Sair</button>
     </div>`, (root) => {
+    $('#m-recurring', root).addEventListener('click', () => openRecurringList());
     $('#m-refresh', root).addEventListener('click', () => { closeSheet(); loadMonth(); });
     $('#m-reset', root)?.addEventListener('click', () => {
       localStorage.removeItem('bf.demo.db');

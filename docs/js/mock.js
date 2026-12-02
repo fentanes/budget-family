@@ -138,6 +138,18 @@ const sortRules = (list) => [...list].sort((a, b) => {
   return a.proxima_data < b.proxima_data ? -1 : 1;
 });
 
+const SAMPLE_RECEIPT = () => {
+  const d = new Date(Date.now() - 864e5);
+  const p = (n) => String(n).padStart(2, '0');
+  return [
+    'COSTCO', 'WHOLESALE', 'Prince George #255', '2555 Recplace Dr', 'Member 111234567890',
+    'E 1234567 KS ORGANIC EGGS 8.99', 'E 99887 BANANAS 2.29', 'E 45678 KS PAPER TOWEL 24.99',
+    'E 33221 OLIVE OIL 2L 21.49', 'SUBTOTAL 57.76', 'GST 5% 1.25', 'PST 7% 1.75', '**** TOTAL 60.76',
+    'VISA 60.76', 'CHANGE 0.00', `${p(d.getMonth() + 1)}/${p(d.getDate())}/${d.getFullYear()} 14:32`,
+    'TOTAL NUMBER OF ITEMS SOLD = 4', 'THANK YOU! PLEASE COME AGAIN'
+  ].join('\n');
+};
+
 export async function handle({ action, payload = {} }) {
   await new Promise((r) => setTimeout(r, 250)); // simula a latência
   const db = load();
@@ -212,6 +224,10 @@ export async function handle({ action, payload = {} }) {
       save(db);
       return { created, skipped, view: view() };
     }
+    case 'readReceipt':
+      // Demonstração: devolve o texto de um recibo de exemplo, como o OCR do Google faria.
+      await new Promise((r) => setTimeout(r, 900));
+      return { text: SAMPLE_RECEIPT() };
     default: throw fail('Ação desconhecida: ' + action);
   }
 }

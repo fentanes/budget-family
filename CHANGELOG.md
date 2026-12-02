@@ -2,6 +2,19 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.3.0] - 2026-12-01
+
+### Adicionado
+- Ler recibo pela câmera: em "Nova despesa", o botão 📷 tira a foto, o OCR grátis do Google Drive lê o texto e o app preenche valor total, data e loja. A foto não é guardada (o arquivo temporário é apagado na hora).
+- "🔁 Despesa recorrente? Clique aqui" dentro de "Nova despesa" transforma o lançamento numa recorrência.
+- Despesa lançada por recorrência tem o atalho "Editar recorrência".
+
+### Mudado
+- A lista de recorrências saiu da tela principal e foi para o menu (toque na sua inicial).
+
+### Apps Script
+- Nova permissão `drive.file` (só arquivos criados pelo próprio script) e serviço avançado Drive API. Rode `setup()` de novo e aceite a permissão.
+
 ## [0.2.0] - 2026-12-01
 
 ### Adicionado

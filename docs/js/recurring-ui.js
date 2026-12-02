@@ -56,31 +56,21 @@ function renderList(list, loading) {
   }, { tall: true });
 }
 
-function openRecurringForm(r) {
+export function openRecurringForm(r) {
   const editing = Boolean(r);
   const x = r || {
     moeda: state.moeda, pago_por: state.me.key, divisao_tipo: 'igual', categoria: '',
     frequencia: 'mensal', proxima_data: todayISO(), parcelas_total: 0, parcelas_geradas: 0, data_fim: '', ativa: 'TRUE'
   };
-  const active = String(x.ativa).toUpperCase() === 'TRUE';
   const schedule = `
-    <div class="field-label">Frequência</div>
-    ${seg('frequencia', FREQS, x.frequencia)}
     <label class="field-label" for="r-next">${editing ? 'Próxima cobrança' : 'Primeira cobrança'}</label>
     <input id="r-next" name="proxima_data" type="date" class="field" value="${esc(x.proxima_data)}" required>
-    <div class="split-grid">
-      <label>Nº de parcelas <input name="parcelas_total" inputmode="numeric" placeholder="sem fim" value="${x.parcelas_total || ''}"></label>
-      <label>Já lançadas/pagas <input name="parcelas_geradas" inputmode="numeric" placeholder="0" value="${x.parcelas_geradas || ''}"></label>
-    </div>
-    <label class="field-label" for="r-end">Termina em (opcional)</label>
-    <input id="r-end" name="data_fim" type="date" class="field" value="${esc(x.data_fim || '')}">
-    ${editing ? `<label class="toggle"><input type="checkbox" name="ativa" ${active ? 'checked' : ''}> Ativa</label>` : ''}
-    <p class="note" id="r-preview"></p>`;
+    ${scheduleHtml(x, editing)}`;
 
   openSheet(`
     <form id="rec-form" autocomplete="off" novalidate>
       <div class="sheet-head">
-        <button type="button" class="link" id="r-back">‹ Voltar</button>
+        <button type="button" class="link" id="r-back">‹ Lista</button>
         <h2>${editing ? 'Editar recorrência' : 'Nova recorrência'}</h2>
         <span class="spacer"></span>
       </div>
@@ -91,20 +81,15 @@ function openRecurringForm(r) {
     </form>`, (root) => {
     const form = $('#rec-form', root);
     wireSplit(form);
-    const preview = () => { $('#r-preview').innerHTML = previewText(form); };
-    form.addEventListener('input', preview);
-    form.addEventListener('change', preview);
-    preview();
-    $('#r-back', root).addEventListener('click', () => renderList(state.recurring, false));
+    wireSchedulePreview(form, 'proxima_data');
+    $('#r-back', root).addEventListener('click', () => openRecurringList());
 
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      const read = readForm(form);
+      const read = readRecurring(form, 'proxima_data');
       if (read.error) { $('#form-error').textContent = read.error; return; }
-      const res = await mutate('saveRecurring', { recurring: { ...read.recurring, id: r?.id } },
-        (out) => (out.created ? `Salvo · ${out.created} despesa(s) lançada(s)` : 'Recorrência salva'),
-        form.querySelector('[type=submit]'), { keepOpen: true });
-      if (res) { state.recurring = res.list; renderList(res.list, false); }
+      const res = await saveRecurring({ ...read.recurring, id: r?.id }, form.querySelector('[type=submit]'), { keepOpen: true });
+      if (res) renderList(res.list, false);
     });
     $('#btn-delete', root)?.addEventListener('click', async (ev) => {
       if (!confirm(`Excluir "${r.descricao}"? As despesas já lançadas continuam no histórico.`)) return;
@@ -114,21 +99,72 @@ function openRecurringForm(r) {
   }, { tall: true });
 }
 
-function readForm(form) {
+/** Abre a edição da regra que gerou uma despesa (🔁). */
+export async function openRecurringById(id) {
+  try {
+    if (!state.recurring || !state.recurring.some((r) => r.id === id)) {
+      state.recurring = (await api.call('listRecurring')).list;
+    }
+    const rule = state.recurring.find((r) => r.id === id);
+    if (rule) openRecurringForm(rule);
+    else handleError(new Error('A recorrência desta despesa foi excluída.'));
+  } catch (err) {
+    handleError(err);
+  }
+}
+
+/** Salva a regra e atualiza a tela. Usado aqui e em "Nova despesa". */
+export async function saveRecurring(recurring, btn, opts) {
+  const res = await mutate('saveRecurring', { recurring },
+    (out) => (out.created ? `Recorrência salva · ${out.created} despesa(s) lançada(s)` : 'Recorrência salva'),
+    btn, opts);
+  if (res) state.recurring = res.list;
+  return res;
+}
+
+/** Campos de repetição (sem a data inicial, que cada formulário põe onde quer). */
+export function scheduleHtml(x, editing) {
+  const active = String(x.ativa ?? 'TRUE').toUpperCase() === 'TRUE';
+  return `
+    <div class="field-label">Frequência</div>
+    ${seg('frequencia', FREQS, x.frequencia || 'mensal')}
+    <div class="split-grid">
+      <label>Nº de parcelas <input name="parcelas_total" inputmode="numeric" placeholder="sem fim" value="${x.parcelas_total || ''}"></label>
+      <label>Já lançadas/pagas <input name="parcelas_geradas" inputmode="numeric" placeholder="0" value="${x.parcelas_geradas || ''}"></label>
+    </div>
+    <label class="field-label">Termina em (opcional)
+      <input name="data_fim" type="date" class="field" value="${esc(x.data_fim || '')}"></label>
+    ${editing ? `<label class="toggle"><input type="checkbox" name="ativa" ${active ? 'checked' : ''}> Ativa</label>` : ''}
+    <p class="note" data-preview></p>`;
+}
+
+export function wireSchedulePreview(form, dateName) {
+  const update = () => {
+    const el = form.querySelector('[data-preview]');
+    if (el) el.innerHTML = previewText(form, dateName);
+  };
+  form.addEventListener('input', update);
+  form.addEventListener('change', update);
+  update();
+}
+
+/** Lê valor/divisão + repetição. dateName = campo com a primeira/próxima cobrança. */
+export function readRecurring(form, dateName) {
   const base = readMoneyAndSplit(form);
   if (base.error) return base;
+  const start = form[dateName].value;
   const total = form.parcelas_total.value.trim() === '' ? 0 : Number(form.parcelas_total.value);
   const done = form.parcelas_geradas.value.trim() === '' ? 0 : Number(form.parcelas_geradas.value);
   if (!Number.isInteger(total) || total < 0) return { error: 'Nº de parcelas inválido.' };
   if (!Number.isInteger(done) || done < 0) return { error: 'Parcelas já lançadas inválido.' };
   if (total && done >= total) return { error: 'Todas as parcelas já foram lançadas.' };
-  if (!form.proxima_data.value) return { error: 'Informe a data da cobrança.' };
-  if (form.data_fim.value && form.data_fim.value < form.proxima_data.value) return { error: 'A data final é antes da primeira cobrança.' };
+  if (!start) return { error: 'Informe a data da cobrança.' };
+  if (form.data_fim.value && form.data_fim.value < start) return { error: 'A data final é antes da primeira cobrança.' };
   return {
     recurring: {
       ...base.fields,
       frequencia: form.frequencia.value,
-      proxima_data: form.proxima_data.value,
+      proxima_data: start,
       parcelas_total: total,
       parcelas_geradas: done,
       data_fim: form.data_fim.value,
@@ -138,9 +174,9 @@ function readForm(form) {
 }
 
 /** "Próximas: 15/12 (11/48), 15/01 (12/48)..." e aviso de lançamentos atrasados. */
-function previewText(form) {
-  const start = form.proxima_data.value;
-  if (!start) return '';
+function previewText(form, dateName) {
+  const start = form[dateName].value;
+  if (!start || !form.frequencia) return '';
   const freq = form.frequencia.value;
   const total = Number(form.parcelas_total.value) || 0;
   let n = Number(form.parcelas_geradas.value) || 0;
@@ -158,7 +194,7 @@ function previewText(form) {
     d = advanceDate(d, freq, dia);
   }
   const parts = [];
-  if (late) parts.push(`⚠️ ${late} lançamento(s) com data até hoje serão criados ao salvar.`);
+  if (late) parts.push(`${late === 1 ? '1 lançamento' : `⚠️ ${late} lançamentos`} com data até hoje ${late === 1 ? 'será criado' : 'serão criados'} ao salvar.`);
   if (next.length) parts.push(`Próximas: ${next.join(', ')}${total || end ? '' : '…'}`);
   else if (!late) parts.push('Nenhuma cobrança futura.');
   return parts.map(esc).join('<br>');
