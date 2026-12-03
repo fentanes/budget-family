@@ -1,4 +1,4 @@
-import { GOOGLE_CLIENT_ID } from './config.js';
+import { GOOGLE_CLIENT_ID, API_URL } from './config.js';
 import * as api from './api.js';
 import { centsToInput, fmt, parseMoney, setDefaultCurrency, toCents } from './money.js';
 import {
@@ -7,14 +7,26 @@ import {
   seg, currencyOptions, peopleOptions, amountHtml, descHtml, categoryChips, splitHtml, computeParts,
   readMoneyAndSplit, wireSplit, suggestCategory
 } from './ui.js';
-import { openRecurringById, scheduleHtml, wireSchedulePreview, readRecurring, saveRecurring } from './recurring-ui.js';
+import { openRecurringById, openRecurringList, scheduleHtml, wireSchedulePreview, readRecurring, saveRecurring } from './recurring-ui.js';
 import { parseReceipt, photoToJpegBase64 } from './receipt.js';
 import { openImport } from './import-ui.js';
+import { t, lang, LOCALE, setLang } from './i18n.js';
+import { openSplitwiseImport } from './splitwise-ui.js';
+import { helpHtml } from './help.js';
+
+const CONTACT_EMAIL = 'rafaelfentanes@gmail.com';
 
 const app = $('#app');
 const ICON_SEARCH = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/></svg>';
 const ICON_CAMERA = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h1a2 2 0 0 0 2 -2a1 1 0 0 1 1 -1h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2"/><path d="M9 13a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg>';
 const ICON_CHART = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M15 9a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M9 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/></svg>';
+
+const ICON_RECEIPT = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21v-16a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v16l-3 -2l-2 2l-2 -2l-2 2l-2 -2l-3 2"/><path d="M9 7h6M9 11h6M9 15h4"/></svg>';
+const TAB_ICONS = {
+  amigos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0"/><path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/></svg>',
+  grupos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/><path d="M21 21v-2a4 4 0 0 0 -3 -3.85"/></svg>',
+  atividade: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"/><path d="M7 13l3 -3l3 4l4 -5"/></svg>'
+};
 
 const addMonths = (ym, n) => {
   const [y, m] = ym.split('-').map(Number);
@@ -23,23 +35,23 @@ const addMonths = (ym, n) => {
 };
 const monthLabel = (ym) => {
   const [y, m] = ym.split('-').map(Number);
-  const label = new Intl.DateTimeFormat('pt-BR', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, 1)));
+  const label = new Intl.DateTimeFormat(LOCALE, { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, 1)));
   return y === new Date().getFullYear() ? cap(label) : `${cap(label)} ${y}`;
 };
-const MONTH_SHORT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+const MONTH_SHORT = lang === 'en' ? ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] : ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 const monthShort = (ym) => {
   const [y, m] = ym.split('-').map(Number);
   return MONTH_SHORT[m - 1] + (y === new Date().getFullYear() ? '' : ` ${String(y).slice(2)}`);
 };
 const dayLabel = (iso) => {
-  if (iso === todayISO()) return 'Hoje';
+  if (iso === todayISO()) return t('Hoje');
   const [y, m, d] = iso.split('-').map(Number);
-  return cap(new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' })
+  return cap(new Intl.DateTimeFormat(LOCALE, { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' })
     .format(new Date(Date.UTC(y, m - 1, d))));
 };
 const yesterdayISO = () => { const d = new Date(Date.now() - 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const dateChip = (iso) => (iso === todayISO() ? 'Hoje' : iso === yesterdayISO() ? 'Ontem' : `${iso.slice(8, 10)}/${iso.slice(5, 7)}`);
-const whoName = (key) => (key === 'auto' ? 'Recorrência' : key === state.me?.key ? 'Você' : plainName(key));
+const dateChip = (iso) => (iso === todayISO() ? t('Hoje') : iso === yesterdayISO() ? t('Ontem') : lang === 'en' ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}` : `${iso.slice(8, 10)}/${iso.slice(5, 7)}`);
+const whoName = (key) => (key === 'auto' ? t('Recorrência') : key === state.me?.key ? t('Você') : plainName(key));
 
 function applyBoot(boot) {
   state.me = boot.me;
@@ -59,11 +71,24 @@ let moreObserver;
 let monthObserver;
 let activeMonth = '';
 let jumpingUntil = 0;
+const TABS = [
+  { id: 'amigos', label: t('Amigos'), title: t('Amigos') },
+  { id: 'grupos', label: t('Grupos'), title: 'Budget Family' },
+  { id: 'atividade', label: t('Atividade'), title: t('Atividade recente') },
+  { id: 'conta', label: t('Conta'), title: t('Conta') }
+];
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sem storage */ } };
+const urlTab = new URLSearchParams(location.search).get('tab'); // ex.: ?tab=atividade ao tocar num aviso
+let tab = [urlTab, lsGet('bf.tab')].find((x) => TABS.some((t) => t.id === x)) || 'grupos';
+applyTheme(lsGet('bf.theme') || 'auto');
 
 hooks.renderView = renderView;
 hooks.renderLogin = renderLogin;
 hooks.showMonth = showMonth;
+hooks.reload = () => loadFeed();
 initSheet();
+initPullToRefresh();
 init();
 
 function init() {
@@ -73,6 +98,7 @@ function init() {
   const s = api.getSession();
   if (!s) return renderLogin();
   applyBoot(s.boot);
+  syncPushAuth();
   state.feed = cachedFeed();
   renderShell();
   loadFeed();
@@ -94,13 +120,13 @@ function renderLogin(message = '') {
     <main class="login">
       <img src="icons/icon-192.png" alt="" class="login-logo">
       <h1>Budget Family</h1>
-      <p class="muted">Despesas do casal, sem planilha na mão.</p>
+      <p class="muted">${t('Despesas do casal, sem planilha na mão.')}</p>
       ${demo
-        ? '<button class="btn primary gbtn" data-act="demo-login">Entrar na demonstração</button>'
+        ? `<button class="btn primary gbtn" data-act="demo-login">${t('Entrar na demonstração')}</button>`
         : '<div id="gbtn" class="gbtn"></div>'}
       ${message ? `<p class="error-msg">${esc(message)}</p>` : ''}
       ${!configured && !demo ? '<p class="muted small">Preencha API_URL e GOOGLE_CLIENT_ID em <code>js/config.js</code> (veja SETUP.md).</p>' : ''}
-      ${!demo ? '<a class="link small" href="?demo=1">Experimentar o modo demonstração</a>' : ''}
+      ${!demo ? `<a class="link small" href="?demo=1">${t('Experimentar o modo demonstração')}</a>` : ''}
     </main>`;
   if (!demo && configured) mountGoogleButton();
 }
@@ -129,7 +155,7 @@ function renderGoogleButton() {
   box.innerHTML = '';
   window.google.accounts.id.renderButton(box, {
     theme: dark.matches ? 'filled_black' : 'outline',
-    size: 'large', shape: 'pill', text: 'signin_with', locale: 'pt-BR', width: 260
+    size: 'large', shape: 'pill', text: 'signin_with', locale: LOCALE, width: 260
   });
 }
 
@@ -142,6 +168,7 @@ async function finishLogin(idToken) {
   try {
     const s = await api.login(idToken);
     applyBoot(s.boot);
+    syncPushAuth();
     state.feed = null;
     renderShell();
     loadFeed();
@@ -156,15 +183,15 @@ function renderShell() {
   app.innerHTML = `
     <header class="topbar">
       <h1 class="brand" id="brand">Budget Family</h1>
-      <button class="icon-btn" data-act="search" aria-label="Buscar">${ICON_SEARCH}</button>
-      <button class="avatar" data-act="menu" aria-label="Menu" id="avatar"></button>
+      <button class="icon-btn" data-act="search" aria-label="${t('Buscar')}" id="search-btn">${ICON_SEARCH}</button>
     </header>
     <div class="searchbar" id="searchbar" hidden>
-      <input type="search" id="search" class="field" placeholder="Buscar: Costco, aniversário, 54,90…" autocomplete="off" enterkeyhint="search">
-      <button class="link" data-act="search-close">Fechar</button>
+      <input type="search" id="search" class="field" placeholder="${t('Buscar: Costco, aniversário, 54,90…')}" autocomplete="off" enterkeyhint="search">
+      <button class="link" data-act="search-close">${t('Fechar')}</button>
     </div>
     <main class="content" id="content"></main>
-    <button class="fab" data-act="new-expense" aria-label="Nova despesa">+</button>`;
+    <button class="fab-pill" data-act="new-expense" id="fab">${ICON_RECEIPT}<span>${t('Adicionar despesa')}</span></button>
+    <nav class="tabbar" id="tabbar" aria-label="Navegação"></nav>`;
   $('#search').addEventListener('input', (ev) => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => setFilter({ q: ev.target.value.trim() }), 350);
@@ -230,15 +257,21 @@ async function showMonth(ym) {
 function renderView() {
   const content = $('#content');
   if (!content) return;
-  $('#avatar').textContent = (state.me?.nome || '?').charAt(0).toUpperCase();
-  $('#brand').innerHTML = state.filter.grupo ? esc(state.filter.grupo) : 'Budget Family';
-  $('#searchbar').hidden = !searchOpen;
+  const t = TABS.find((x) => x.id === tab);
+  $('#brand').innerHTML = tab === 'grupos' && state.filter.grupo ? esc(state.filter.grupo) : t.title;
+  $('#search-btn').hidden = tab !== 'grupos';
+  $('#searchbar').hidden = !searchOpen || tab !== 'grupos';
+  $('#fab').hidden = tab === 'conta';
+  renderTabbar();
+  if (tab === 'conta') { content.innerHTML = accountView(); return; }
   const f = state.feed;
   if (!f) { content.innerHTML = '<div class="splash"><div class="spinner"></div></div>'; return; }
+  if (tab === 'amigos') { content.innerHTML = friendsView(f); return; }
+  if (tab === 'atividade') { content.innerHTML = activityView(f); return; }
 
   const top = state.filter.grupo ? groupCard(f) : balanceCard(f.balance);
   if (!f.months.some((m) => m.month === activeMonth)) activeMonth = f.months[0]?.month || '';
-  content.innerHTML = top + activityBanner(f.activity) + groupChips(f.grupos)
+  content.innerHTML = top + groupChips(f.grupos)
     + (state.filter.q || state.filter.grupo ? '' : quickActions())
     + monthStrip(f)
     + (state.loading ? '<div class="dot-line"><span class="dot-loading"></span></div>' : '')
@@ -291,26 +324,26 @@ function observeMore() {
 }
 
 function quickActions() {
-  return `<nav class="quick"><button class="quick-btn" data-act="import"><span>📄</span>Importar extrato</button></nav>`;
+  return `<nav class="quick"><button class="quick-btn" data-act="import"><span>📄</span>${t('Importar extrato')}</button></nav>`;
 }
 
 function balanceCard(balance) {
   const me = state.me.key;
   const open = (balance || []).filter((b) => Math.abs(b.rafael) >= 0.005);
   if (!open.length) {
-    return `<section class="card balance even"><div class="balance-line">Vocês estão quites ✓</div>
-      <button class="btn ghost small" data-act="settle">Registrar acerto</button></section>`;
+    return `<section class="card balance even"><div class="balance-line">${t('Vocês estão quites ✓')}</div>
+      <button class="btn ghost small" data-act="settle">${t('Registrar acerto')}</button></section>`;
   }
   const lines = open.map((b) => {
     const creditor = b.rafael > 0 ? 'rafael' : 'esposa';
     const debtor = other(creditor);
     const amt = fmt(Math.abs(b.rafael), b.moeda);
-    if (me === debtor) return `<div class="balance-line owe">Você deve a ${esc(plainName(creditor))} <strong>${amt}</strong></div>`;
-    return `<div class="balance-line owed">${esc(plainName(debtor))} te deve <strong>${amt}</strong></div>`;
+    if (me === debtor) return `<div class="balance-line owe">${t('Você deve a {nome}', { nome: esc(plainName(creditor)) })} <strong>${amt}</strong></div>`;
+    return `<div class="balance-line owed">${t('{nome} te deve', { nome: esc(plainName(debtor)) })} <strong>${amt}</strong></div>`;
   }).join('');
   return `<section class="card balance">
-      <div class="card-label">Saldo geral</div>${lines}
-      <button class="btn primary small" data-act="settle">Acertar contas</button>
+      <div class="card-label">${t('Saldo geral')}</div>${lines}
+      <button class="btn primary small" data-act="settle">${t('Acertar contas')}</button>
     </section>`;
 }
 
@@ -318,34 +351,34 @@ function balanceCard(balance) {
 function groupCard(f) {
   const me = state.me.key;
   const r = f.resumo || { totals: {}, balance: [] };
-  const rows = Object.entries(r.totals).map(([m, t]) => {
+  const rows = Object.entries(r.totals).map(([m, tt]) => {
     const b = r.balance.find((x) => x.moeda === m);
-    let who = 'Dividido certinho';
+    let who = t('Dividido certinho');
     if (b && Math.abs(b.rafael) >= 0.005) {
       const creditor = b.rafael > 0 ? 'rafael' : 'esposa';
-      who = creditor === me ? `${plainName(other(me))} te deve ${fmt(Math.abs(b.rafael), m)} neste grupo`
-        : `Você deve ${fmt(Math.abs(b.rafael), m)} neste grupo`;
+      who = creditor === me ? t('{nome} te deve {v} neste grupo', { nome: plainName(other(me)), v: fmt(Math.abs(b.rafael), m) })
+        : t('Você deve {v} neste grupo', { v: fmt(Math.abs(b.rafael), m) });
     }
-    return `<div class="balance-line">Gasto total <strong>${fmt(t.total, m)}</strong></div>
-      <div class="group-sub">Sua parte ${fmt(t.parte[me], m)} · ${esc(who)}</div>`;
+    return `<div class="balance-line">${t('Gasto total')} <strong>${fmt(tt.total, m)}</strong></div>
+      <div class="group-sub">${t('Sua parte {v}', { v: fmt(tt.parte[me], m) })} · ${esc(who)}</div>`;
   }).join('');
   if (!rows) {
     return `<section class="card balance">
-        <div class="card-label">Grupo</div>
-        <div class="balance-line">Grupo novo, ainda sem despesas.</div>
-        <div class="group-sub">Toque em + para lançar a primeira despesa neste grupo.</div>
+        <div class="card-label">${t('Grupo')}</div>
+        <div class="balance-line">${t('Grupo novo, ainda sem despesas.')}</div>
+        <div class="group-sub">${t('Toque em + para lançar a primeira despesa neste grupo.')}</div>
         ${groupActions()}
       </section>`;
   }
   return `<section class="card balance">
-      <div class="card-label">Grupo</div>${rows}
+      <div class="card-label">${t('Grupo')}</div>${rows}
       ${groupActions()}
     </section>`;
 }
 
 const groupActions = () => `<div class="group-actions">
-    <button class="btn ghost small" data-act="group" data-g="">Ver tudo</button>
-    <button class="btn ghost small" data-act="edit-group">Editar grupo</button>
+    <button class="btn ghost small" data-act="group" data-g="">${t('Ver tudo')}</button>
+    <button class="btn ghost small" data-act="edit-group">${t('Editar grupo')}</button>
   </div>`;
 
 function activityBanner(list) {
@@ -363,11 +396,11 @@ function activityBanner(list) {
 function groupChips(grupos) {
   if (state.filter.q) return '';
   const g = state.filter.grupo;
-  return `<div class="chips-label">Grupos</div>
+  return `<div class="chips-label">${t('Grupos')}</div>
     <nav class="group-chips">
-      <button class="gchip ${g ? '' : 'on'}" data-act="group" data-g="">Todos</button>
+      <button class="gchip ${g ? '' : 'on'}" data-act="group" data-g="">${t('Todos')}</button>
       ${(grupos || []).map((x) => `<button class="gchip ${x === g ? 'on' : ''}" data-act="group" data-g="${esc(x)}">${esc(x)}</button>`).join('')}
-      <button class="gchip add" data-act="new-group">＋ Novo grupo</button>
+      <button class="gchip add" data-act="new-group">${t('＋ Novo grupo')}</button>
     </nav>`;
 }
 
@@ -437,9 +470,9 @@ function openDeleteGroup(nome) {
 function feedHtml(f) {
   const me = state.me.key;
   if (!f.months.some((m) => m.expenses.length || m.settlements.length)) {
-    if (state.filter.q) return `<div class="empty"><div class="empty-icon">${ICON_SEARCH}</div><p>Nada encontrado para “${esc(state.filter.q)}”.</p></div>`;
-    return `<div class="empty"><div class="empty-icon">🧾</div><p>Nenhum lançamento ainda.</p>
-      <p class="muted small">Toque em + para adicionar uma despesa.</p></div>`;
+    if (state.filter.q) return `<div class="empty"><div class="empty-icon">${ICON_SEARCH}</div><p>${t('Nada encontrado para “{q}”.', { q: esc(state.filter.q) })}</p></div>`;
+    return `<div class="empty"><div class="empty-icon">🧾</div><p>${t('Nenhum lançamento ainda.')}</p>
+      <p class="muted small">${t('Toque em + para adicionar uma despesa.')}</p></div>`;
   }
   let html = '';
   for (const m of f.months) {
@@ -447,16 +480,16 @@ function feedHtml(f) {
       ...m.expenses.map((e) => ({ kind: 'e', ...e })),
       ...m.settlements.map((s) => ({ kind: 's', ...s }))
     ].sort((a, b) => (a.data !== b.data ? (a.data < b.data ? 1 : -1) : (a.criado_em < b.criado_em ? 1 : -1)));
-    const stats = Object.entries(m.totals).map(([cur, t]) =>
-      `<span>${fmt(t.total, cur)}</span><span class="muted">sua parte ${fmt(t.parte[me], cur)}</span>`).join('');
+    const stats = Object.entries(m.totals).map(([cur, tt]) =>
+      `<span>${fmt(tt.total, cur)}</span><span class="muted">${t('sua parte {v}', { v: fmt(tt.parte[me], cur) })}</span>`).join('');
     html += `<section class="month" id="m-${m.month}">
       <div class="month-head">
         <h2>${esc(monthLabel(m.month))}</h2>
-        ${m.expenses.length ? `<button class="link small cats-btn" data-act="cats" data-m="${m.month}">${ICON_CHART} Categorias</button>` : ''}
+        ${m.expenses.length ? `<button class="link small cats-btn" data-act="cats" data-m="${m.month}">${ICON_CHART} ${t('Categorias')}</button>` : ''}
       </div>
       ${stats ? `<div class="month-stats">${stats}</div>` : ''}`;
     if (!items.length) {
-      html += '<p class="muted small month-empty">Nada lançado ainda neste mês.</p>';
+      html += `<p class="muted small month-empty">${t('Nada lançado ainda neste mês.')}</p>`;
     } else {
       let lastDay = '';
       for (const it of items) {
@@ -471,7 +504,7 @@ function feedHtml(f) {
     }
     html += '</section>';
   }
-  if (f.more) html += '<div id="more-sentinel" class="more"><button class="btn ghost small" data-act="more">Carregar meses anteriores</button></div>';
+  if (f.more) html += '<div id="more-sentinel" class="more"><button class="btn ghost small" data-act="more">' + t('Carregar meses anteriores') + '</button></div>';
   return html + '<div class="list-end"></div>';
 }
 
@@ -481,20 +514,20 @@ function expenseItem(e) {
   const theirs = e[`parte_${other(me)}`];
   let hint;
   if (e.pago_por === me) {
-    hint = theirs > 0 ? `<span class="pos">você emprestou ${fmt(theirs, e.moeda)}</span>` : '<span class="muted">só seu</span>';
+    hint = theirs > 0 ? `<span class="pos">${t('você emprestou {v}', { v: fmt(theirs, e.moeda) })}</span>` : `<span class="muted">${t('só seu')}</span>`;
   } else {
-    hint = mine > 0 ? `<span class="neg">você deve ${fmt(mine, e.moeda)}</span>` : '<span class="muted">só de ' + esc(plainName(e.pago_por)) + '</span>';
+    hint = mine > 0 ? `<span class="neg">${t('você deve {v}', { v: fmt(mine, e.moeda) })}</span>` : `<span class="muted">${t('só de {nome}', { nome: esc(plainName(e.pago_por)) })}</span>`;
   }
   const extras = [
     e.grupo && !state.filter.grupo ? `<span class="gtag">${esc(e.grupo)}</span>` : '',
-    e.recorrente_id ? `<span class="tag" title="Recorrente">${ICON_REPEAT}</span>` : '',
-    e.import_id ? '<span class="tag" title="Importada do extrato">📄</span>' : ''
+    e.recorrente_id ? `<span class="tag" title="${t('Recorrente')}">${ICON_REPEAT}</span>` : '',
+    e.import_id ? `<span class="tag" title="${e.import_id.startsWith('sw:') ? 'Splitwise' : t('Importada do extrato')}">${e.import_id.startsWith('sw:') ? '<span class="sw-tag">S</span>' : '📄'}</span>` : ''
   ].join('');
   return `<li class="item" data-act="edit-expense" data-id="${esc(e.id)}">
       <div class="item-icon">${esc(catIcon(e.categoria))}</div>
       <div class="item-main">
         <div class="item-title">${esc(e.descricao)}</div>
-        <div class="item-sub">${esc(nameOf(e.pago_por))} pagou${extras}${e.nota ? ` · ${esc(e.nota)}` : ''}</div>
+        <div class="item-sub">${e.pago_por === me ? t('Você pagou') : t('{nome} pagou', { nome: esc(plainName(e.pago_por)) })}${extras}${e.nota ? ` · ${esc(e.nota)}` : ''}</div>
       </div>
       <div class="item-amt"><div>${fmt(e.valor, e.moeda)}</div><div class="small">${hint}</div></div>
     </li>`;
@@ -504,8 +537,8 @@ function settlementItem(s) {
   return `<li class="item settlement" data-act="edit-settlement" data-id="${esc(s.id)}">
       <div class="item-icon">💸</div>
       <div class="item-main">
-        <div class="item-title">${esc(nameOf(s.de))} pagou ${esc(s.para === state.me.key ? 'você' : plainName(s.para))}</div>
-        <div class="item-sub">Acerto${s.nota ? ` · ${esc(s.nota)}` : ''}</div>
+        <div class="item-title">${t('{de} pagou {para}', { de: esc(nameOf(s.de) === 'Você' ? t('Você') : nameOf(s.de)), para: esc(s.para === state.me.key ? t('você') : plainName(s.para)) })}</div>
+        <div class="item-sub">${t('Acerto')}${s.nota ? ` · ${esc(s.nota)}` : ''}</div>
       </div>
       <div class="item-amt"><div>${fmt(s.valor, s.moeda)}</div></div>
     </li>`;
@@ -541,7 +574,10 @@ app.addEventListener('click', (ev) => {
   if (act === 'cats') return openCategories(el.dataset.m);
   if (act === 'activity') return openActivity();
   if (act === 'import') return openImport();
-  if (act === 'menu') return openMenu();
+  if (act === 'menu' || act === 'tab') return setTab(el.dataset.tab || 'conta');
+  if (act === 'mark-seen') return markSeen();
+  if (act === 'see-expenses') { setTab('grupos'); return setFilter({ grupo: '' }); }
+  if (act === 'acc') return accountAction(el.dataset.k);
 });
 
 /* ---------- categorias do mês ---------- */
@@ -599,7 +635,7 @@ function openActivity() {
   const list = state.feed?.activity || [];
   const items = list.map((a) => {
     const when = new Date(a.quando);
-    const hora = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(when);
+    const hora = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(when);
     const verb = a.tipo === 'acerto' ? (a.novo ? 'registrou um acerto' : 'alterou um acerto')
       : a.por === 'auto' ? 'lançou automaticamente' : a.novo ? 'adicionou' : 'alterou';
     return `<li class="item" data-aid="${esc(a.id)}" data-tipo="${a.tipo}">
@@ -639,19 +675,19 @@ function openExpenseForm(e) {
   const editing = Boolean(e);
   const me = state.me.key;
   const x = e || { data: todayISO(), moeda: state.moeda, pago_por: me, divisao_tipo: 'igual', categoria: '', grupo: state.filter.grupo || '', nota: '' };
-  const payers = [[me, 'Você pagou'], [other(me), `${plainName(other(me))} pagou`]];
+  const payers = [[me, t('Você pagou')], [other(me), t('{nome} pagou', { nome: plainName(other(me)) })]];
   const groups = state.feed?.grupos || [];
   const origin = e?.recorrente_id
-    ? `<p class="note">${ICON_REPEAT} Lançada automaticamente por uma recorrência. Mudanças aqui valem só para esta parcela.
-        <button type="button" class="link" id="btn-edit-rule">Editar recorrência</button></p>`
-    : e?.import_id ? '<p class="note">📄 Importada do extrato do cartão.</p>' : '';
+    ? `<p class="note">${ICON_REPEAT} ${t('Lançada automaticamente por uma recorrência. Mudanças aqui valem só para esta parcela.')}
+        <button type="button" class="link" id="btn-edit-rule">${t('Editar recorrência')}</button></p>`
+    : e?.import_id ? `<p class="note">${t('📄 Importada do extrato do cartão.')}</p>` : '';
 
   openSheet(`
     <form id="expense-form" autocomplete="off" novalidate>
       <div class="sheet-head">
-        <button type="button" class="link" data-close>Cancelar</button>
-        <h2 id="expense-title">${editing ? 'Editar despesa' : 'Nova despesa'}</h2>
-        ${editing ? '<span class="spacer"></span>' : `<label class="icon-btn receipt-btn" aria-label="Ler recibo pela câmera">${ICON_CAMERA}
+        <button type="button" class="link" data-close>${t('Cancelar')}</button>
+        <h2 id="expense-title">${editing ? t('Editar despesa') : t('Nova despesa')}</h2>
+        ${editing ? '<span class="spacer"></span>' : `<label class="icon-btn receipt-btn" aria-label="${t('Ler recibo pela câmera')}">${ICON_CAMERA}
           <input type="file" id="receipt-file" accept="image/*" capture="environment" hidden></label>`}
       </div>
       ${origin}
@@ -665,24 +701,24 @@ function openExpenseForm(e) {
       </div>
       ${seg('pago_por', payers, x.pago_por)}
       <p class="split-line" id="split-line"></p>
-      <button type="button" class="link more-toggle" id="more-toggle">Mais opções</button>
+      <button type="button" class="link more-toggle" id="more-toggle">${t('Mais opções')}</button>
       <div id="more" class="more-box" ${editing ? '' : 'hidden'}>
-        <div class="field-label">Categoria</div>
+        <div class="field-label">${t('Categoria')}</div>
         ${categoryChips(x.categoria)}
-        <label class="field-label" for="f-data" id="f-data-label">Data</label>
+        <label class="field-label" for="f-data" id="f-data-label">${t('Data')}</label>
         <input id="f-data" name="data" type="date" class="field" value="${esc(x.data)}" required>
-        ${editing ? '' : `<button type="button" class="link rec-toggle" id="rec-toggle">${ICON_REPEAT} Despesa recorrente? Clique aqui</button>
+        ${editing ? '' : `<button type="button" class="link rec-toggle" id="rec-toggle">${ICON_REPEAT} ${t('Despesa recorrente? Clique aqui')}</button>
         <div id="rec-box" class="rec-box" hidden>${scheduleHtml({ frequencia: 'mensal' }, false)}</div>`}
-        <label class="field-label" for="f-grupo">Grupo</label>
-        <input id="f-grupo" name="grupo" class="field" list="grupos-dl" maxlength="60" placeholder="Nenhum (ex.: Férias Rio)" value="${esc(x.grupo || '')}">
+        <label class="field-label" for="f-grupo">${t('Grupo')}</label>
+        <input id="f-grupo" name="grupo" class="field" list="grupos-dl" maxlength="60" placeholder="${t('Nenhum (ex.: Férias Rio)')}" value="${esc(x.grupo || '')}">
         <datalist id="grupos-dl">${groups.map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
         ${splitHtml(x, editing)}
-        <label class="field-label" for="f-nota">Nota</label>
-        <textarea id="f-nota" name="nota" class="field" rows="2" maxlength="500" placeholder="Opcional">${esc(x.nota || '')}</textarea>
+        <label class="field-label" for="f-nota">${t('Nota')}</label>
+        <textarea id="f-nota" name="nota" class="field" rows="2" maxlength="500" placeholder="${t('Opcional')}">${esc(x.nota || '')}</textarea>
       </div>
       <p class="error-msg" id="form-error"></p>
-      <button type="submit" class="btn primary block">Salvar</button>
-      ${editing ? '<button type="button" class="btn danger block" id="btn-delete">Excluir despesa</button>' : ''}
+      <button type="submit" class="btn primary block">${t('Salvar')}</button>
+      ${editing ? `<button type="button" class="btn danger block" id="btn-delete">${t('Excluir despesa')}</button>` : ''}
     </form>`, (root) => {
     const form = $('#expense-form', root);
     const submit = form.querySelector('[type=submit]');
@@ -692,11 +728,11 @@ function openExpenseForm(e) {
 
     const refresh = () => {
       const cat = form.categoria?.value || '';
-      $('#pill-cat', root).innerHTML = cat ? `${esc(catIcon(cat))} ${esc(cat)}` : 'Categoria';
+      $('#pill-cat', root).innerHTML = cat ? `${esc(catIcon(cat))} ${esc(cat)}` : t('Categoria');
       $('#pill-cat', root).classList.toggle('empty', !cat);
-      $('#pill-date', root).textContent = recurring ? `A partir de ${dateChip(form.data.value || todayISO())}` : dateChip(form.data.value || todayISO());
+      $('#pill-date', root).textContent = recurring ? t('A partir de {d}', { d: dateChip(form.data.value || todayISO()) }) : dateChip(form.data.value || todayISO());
       const g = form.grupo.value.trim();
-      $('#pill-group', root).textContent = g || 'Grupo';
+      $('#pill-group', root).textContent = g || t('Grupo');
       $('#pill-group', root).classList.toggle('empty', !g);
       $('#pill-group', root).hidden = !g && !groups.length && !editing;
       const c = computeParts(form);
@@ -706,8 +742,8 @@ function openExpenseForm(e) {
         const mineP = c.parts[me];
         const theirs = c.parts[other(me)];
         line = form.divisao_tipo.value === 'igual'
-          ? `Dividido igual · ${fmt(theirs / 100, cur)} cada`
-          : `Você ${fmt(mineP / 100, cur)} · ${plainName(other(me))} ${fmt(theirs / 100, cur)}`;
+          ? t('Dividido igual · {v} cada', { v: fmt(theirs / 100, cur) })
+          : t('Você {a} · {nome} {b}', { a: fmt(mineP / 100, cur), nome: plainName(other(me)), b: fmt(theirs / 100, cur) });
       } else if (c.error && c.total) line = c.error;
       $('#split-line', root).textContent = line;
     };
@@ -725,9 +761,9 @@ function openExpenseForm(e) {
     for (const [pill, target] of [['#pill-cat', '.chips'], ['#pill-date', '#f-data'], ['#pill-group', '#f-grupo']]) {
       $(pill, root).addEventListener('click', () => {
         openMore(form, false);
-        const t = $(target, root);
-        t.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        if (t.matches('input')) setTimeout(() => t.focus(), 250);
+        const el = $(target, root);
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (el.matches('input')) setTimeout(() => el.focus(), 250);
       });
     }
     refresh();
@@ -738,10 +774,10 @@ function openExpenseForm(e) {
       $('#rec-toggle', root).addEventListener('click', (ev) => {
         recurring = !recurring;
         $('#rec-box', root).hidden = !recurring;
-        ev.currentTarget.innerHTML = recurring ? '✕ Não é recorrente' : `${ICON_REPEAT} Despesa recorrente? Clique aqui`;
-        $('#f-data-label', root).textContent = recurring ? 'Primeira cobrança' : 'Data';
-        $('#expense-title', root).textContent = recurring ? 'Nova recorrência' : 'Nova despesa';
-        submit.textContent = recurring ? 'Salvar recorrência' : 'Salvar';
+        ev.currentTarget.innerHTML = recurring ? t('✕ Não é recorrente') : `${ICON_REPEAT} ${t('Despesa recorrente? Clique aqui')}`;
+        $('#f-data-label', root).textContent = recurring ? t('Primeira cobrança') : t('Data');
+        $('#expense-title', root).textContent = recurring ? t('Nova recorrência') : t('Nova despesa');
+        submit.textContent = recurring ? t('Salvar recorrência') : t('Salvar');
         $('#form-error').textContent = '';
         refresh();
       });
@@ -762,14 +798,14 @@ function openExpenseForm(e) {
       }
       const r = readMoneyAndSplit(form);
       if (r.error) { $('#form-error').textContent = r.error; return; }
-      if (!form.data.value) { $('#form-error').textContent = 'Informe a data.'; return; }
+      if (!form.data.value) { $('#form-error').textContent = t('Informe a data.'); return; }
       const expense = { ...r.fields, data: form.data.value, grupo: form.grupo.value.trim(), nota: form.nota.value.trim(), id: e?.id };
-      mutate('saveExpense', { expense }, editing ? 'Despesa atualizada' : 'Despesa adicionada', submit);
+      mutate('saveExpense', { expense }, editing ? t('Despesa atualizada') : t('Despesa adicionada'), submit);
     });
     $('#btn-edit-rule', root)?.addEventListener('click', () => openRecurringById(e.recorrente_id));
     $('#btn-delete', root)?.addEventListener('click', (ev) => {
-      if (!confirm(`Excluir "${e.descricao}"?`)) return;
-      mutate('deleteExpense', { id: e.id }, 'Despesa excluída', ev.currentTarget);
+      if (!confirm(t('Excluir "{d}"?', { d: e.descricao }))) return;
+      mutate('deleteExpense', { id: e.id }, t('Despesa excluída'), ev.currentTarget);
     });
   });
 }
@@ -778,7 +814,7 @@ function openExpenseForm(e) {
 function openMore(form, close) {
   const box = form.querySelector('#more');
   box.hidden = Boolean(close);
-  form.querySelector('#more-toggle').textContent = close ? 'Mais opções' : 'Menos opções';
+  form.querySelector('#more-toggle').textContent = close ? t('Mais opções') : t('Menos opções');
 }
 
 /** Foto do recibo → OCR no Google Drive (via Apps Script) → preenche valor, data e loja. */
@@ -786,7 +822,7 @@ async function readReceiptInto(form, file, status) {
   const show = (msg) => { status.hidden = false; status.textContent = msg; };
   const label = form.querySelector('.receipt-btn');
   label.classList.add('busy');
-  show('Lendo o recibo… (leva uns segundos)');
+  show(t('Lendo o recibo… (leva uns segundos)'));
   $('#form-error').textContent = '';
   try {
     const image = await photoToJpegBase64(file);
@@ -828,51 +864,343 @@ function openSettlementForm(s) {
   openSheet(`
     <form id="settle-form" autocomplete="off" novalidate>
       <div class="sheet-head">
-        <button type="button" class="link" data-close>Cancelar</button>
-        <h2>${editing ? 'Editar acerto' : 'Registrar acerto'}</h2>
+        <button type="button" class="link" data-close>${t('Cancelar')}</button>
+        <h2>${editing ? t('Editar acerto') : t('Registrar acerto')}</h2>
         <span class="spacer"></span>
       </div>
-      <div class="field-label">Quem pagou</div>
+      <div class="field-label">${t('Quem pagou')}</div>
       ${seg('de', peopleOptions(), x.de)}
       <p class="muted center" id="settle-desc"></p>
       <div class="amount-row">
         <select name="moeda" class="currency">${currencyOptions(x.moeda)}</select>
-        <input name="valor" class="amount" inputmode="decimal" placeholder="0,00" value="${x.valor ? centsToInput(toCents(x.valor)) : ''}">
+        <input name="valor" class="amount" inputmode="decimal" placeholder="${lang === 'en' ? '0.00' : '0,00'}" value="${x.valor ? centsToInput(toCents(x.valor)) : ''}">
       </div>
-      <label class="field-label" for="s-data">Data</label>
+      <label class="field-label" for="s-data">${t('Data')}</label>
       <input id="s-data" name="data" type="date" class="field" value="${esc(x.data)}">
-      <input name="nota" class="field" placeholder="Observação (opcional)" maxlength="200" value="${esc(x.nota || '')}">
+      <input name="nota" class="field" placeholder="${t('Observação (opcional)')}" maxlength="200" value="${esc(x.nota || '')}">
       <p class="error-msg" id="form-error"></p>
-      <button type="submit" class="btn primary block">Salvar acerto</button>
-      ${editing ? '<button type="button" class="btn danger block" id="btn-delete">Excluir acerto</button>' : ''}
+      <button type="submit" class="btn primary block">${t('Salvar acerto')}</button>
+      ${editing ? `<button type="button" class="btn danger block" id="btn-delete">${t('Excluir acerto')}</button>` : ''}
     </form>`, (root) => {
     const form = $('#settle-form', root);
     const desc = () => {
       const de = form.de.value;
       const para = other(de);
-      $('#settle-desc').textContent = `${nameOf(de)} → ${para === me ? 'você' : plainName(para)}`;
+      $('#settle-desc').textContent = `${de === me ? t('Você') : plainName(de)} → ${para === me ? t('você') : plainName(para)}`;
     };
     form.addEventListener('change', desc);
     desc();
     form.addEventListener('submit', (ev) => {
       ev.preventDefault();
       const valor = parseMoney(form.valor.value);
-      if (!valor) { $('#form-error').textContent = 'Informe o valor.'; return; }
-      if (!form.data.value) { $('#form-error').textContent = 'Informe a data.'; return; }
+      if (!valor) { $('#form-error').textContent = t('Informe o valor.'); return; }
+      if (!form.data.value) { $('#form-error').textContent = t('Informe a data.'); return; }
       const settlement = {
         id: s?.id, data: form.data.value, de: form.de.value, para: other(form.de.value),
         valor: valor / 100, moeda: form.moeda.value, nota: form.nota.value.trim()
       };
-      mutate('saveSettlement', { settlement }, editing ? 'Acerto atualizado' : 'Acerto registrado', form.querySelector('[type=submit]'));
+      mutate('saveSettlement', { settlement }, editing ? t('Acerto atualizado') : t('Acerto registrado'), form.querySelector('[type=submit]'));
     });
     $('#btn-delete', root)?.addEventListener('click', (ev) => {
-      if (!confirm('Excluir este acerto?')) return;
-      mutate('deleteSettlement', { id: s.id }, 'Acerto excluído', ev.currentTarget);
+      if (!confirm(t('Excluir este acerto?'))) return;
+      mutate('deleteSettlement', { id: s.id }, t('Acerto excluído'), ev.currentTarget);
     });
   });
 }
 
-/* ---------- menu ---------- */
+/* ---------- barra de abas (estilo Splitwise) ---------- */
+
+function setTab(id) {
+  if (!TABS.some((t) => t.id === id)) return;
+  if (id !== 'grupos') searchOpen = false;
+  tab = id;
+  lsSet('bf.tab', id);
+  window.scrollTo(0, 0);
+  renderView();
+}
+
+function renderTabbar() {
+  const bar = $('#tabbar');
+  if (!bar) return;
+  const novos = state.feed?.activity?.length || 0;
+  const initial = esc((state.me?.nome || '?').charAt(0).toUpperCase());
+  bar.innerHTML = TABS.map((t) => {
+    const icon = t.id === 'conta' ? `<span class="tab-avatar">${initial}</span>` : TAB_ICONS[t.id];
+    const badge = t.id === 'atividade' && novos ? `<span class="tab-badge">${novos > 9 ? '9+' : novos}</span>` : '';
+    return `<button class="tab ${t.id === tab ? 'on' : ''}" data-act="tab" data-tab="${t.id}" ${t.id === tab ? 'aria-current="page"' : ''}>
+        <span class="tab-icon">${icon}${badge}</span><span class="tab-label">${t.label}</span>
+      </button>`;
+  }).join('');
+}
+
+/* ---------- aba Amigos: saldo com a outra pessoa ---------- */
+
+function friendsView(f) {
+  const me = state.me.key;
+  const friend = other(me);
+  const open = (f.balance || []).filter((b) => Math.abs(b.rafael) >= 0.005);
+  const lines = open.map((b) => {
+    const iAmCreditor = (b.rafael > 0 ? 'rafael' : 'esposa') === me;
+    return { owed: iAmCreditor, amt: fmt(Math.abs(b.rafael), b.moeda) };
+  });
+  const overall = !lines.length ? `<span class="pos">${t('vocês estão quites')}</span>`
+    : lines.map((l) => (l.owed ? t('você tem a receber {v}', { v: `<span class="pos">${l.amt}</span>` }) : t('você deve {v} no total', { v: `<span class="neg">${l.amt}</span>` }))).join(' · ');
+  const right = !lines.length ? `<div class="friend-amt"><span class="muted small">${t('quites')}</span></div>`
+    : `<div class="friend-amt">${lines.map((l) => `<span class="small ${l.owed ? 'pos' : 'neg'}">${l.owed ? t('te deve') : t('você deve')}</span><strong class="${l.owed ? 'pos' : 'neg'}">${l.amt}</strong>`).join('')}</div>`;
+  const subs = lines.map((l) => (l.owed
+    ? `<li>${t('{nome} te deve {v}', { nome: esc(plainName(friend)), v: `<span class="pos">${l.amt}</span>` })}</li>`
+    : `<li>${t('Você deve a {nome} {v}', { nome: esc(plainName(friend)), v: `<span class="neg">${l.amt}</span>` })}</li>`)).join('');
+  const groups = (f.grupos || []).length;
+  return `<h2 class="overall">${t('No geral, ')}${overall}</h2>
+    <section class="card friend">
+      <div class="friend-row">
+        <span class="friend-avatar">${esc(plainName(friend).charAt(0).toUpperCase())}</span>
+        <div class="friend-name">${esc(plainName(friend))}</div>
+        ${right}
+      </div>
+      ${subs ? `<ul class="friend-tree">${subs}${groups ? `<li class="muted">${t('Inclui {n} e as despesas sem grupo', { n: groups === 1 ? t('1 grupo') : t('{n} grupos', { n: groups }) })}</li>` : ''}</ul>` : ''}
+      <div class="friend-actions">
+        <button class="btn primary small" data-act="settle">${lines.length ? t('Acertar contas') : t('Registrar acerto')}</button>
+        <button class="btn ghost small" data-act="see-expenses">${t('Ver despesas')}</button>
+      </div>
+    </section>`;
+}
+
+/* ---------- aba Atividade: tudo o que foi lançado ou alterado ---------- */
+
+function activityView(f) {
+  const me = state.me.key;
+  const novos = new Set((f.activity || []).map((a) => a.id));
+  const who = (r) => r.atualizado_por || r.criado_por || '';
+  const when = (r) => r.atualizado_em || r.criado_em || r.data;
+  const rows = [
+    ...f.months.flatMap((m) => m.expenses).map((e) => ({ k: 'e', r: e })),
+    ...f.months.flatMap((m) => m.settlements).map((s) => ({ k: 's', r: s }))
+  ].sort((a, b) => (when(a.r) < when(b.r) ? 1 : -1)).slice(0, 60);
+  if (!rows.length) {
+    return '<div class="empty"><div class="empty-icon">🕑</div><p>' + t('Nenhuma atividade ainda.') + '</p></div>';
+  }
+  const fmtWhen = (iso) => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d);
+  };
+  const items = rows.map(({ k, r }) => {
+    const por = who(r);
+    const nome = por === me ? t('Você') : por === 'auto' ? t('Recorrência') : plainName(por);
+    const created = !r.atualizado_em || r.atualizado_em === r.criado_em;
+    let text, line, icon;
+    if (k === 'e') {
+      const verb = t(por === 'auto' ? 'lançou' : created ? 'adicionou' : 'alterou');
+      text = `<strong>${esc(nome)}</strong> ${verb} “<strong>${esc(r.descricao)}</strong>”${r.grupo ? ` ${t('em')} “<strong>${esc(r.grupo)}</strong>”` : ''}.`;
+      const mine = r[`parte_${me}`];
+      const theirs = r[`parte_${other(me)}`];
+      line = r.pago_por === me
+        ? (theirs > 0 ? `<span class="pos">${t('Você recebe de volta {v}', { v: fmt(theirs, r.moeda) })}</span>` : `<span class="muted">${t('Só seu')}</span>`)
+        : (mine > 0 ? `<span class="neg">${cap(t('você deve {v}', { v: fmt(mine, r.moeda) }))}</span>` : `<span class="muted">${t('Não envolve você')}</span>`);
+      icon = por === 'auto' ? ICON_REPEAT : catIcon(r.categoria);
+    } else {
+      text = t('{de} pagou {para}', { de: `<strong>${esc(r.de === me ? t('Você') : plainName(r.de))}</strong>`, para: `<strong>${esc(r.para === me ? t('você') : plainName(r.para))}</strong>` }) + '.';
+      line = `<span class="${r.para === me ? 'pos' : 'neg'}">${fmt(r.valor, r.moeda)}</span>`;
+      icon = '💸';
+    }
+    const isNew = novos.has(r.id);
+    return `<li class="act-item ${isNew ? 'new' : ''}" data-act="${k === 'e' ? 'edit-expense' : 'edit-settlement'}" data-id="${esc(r.id)}">
+        <div class="item-icon">${k === 'e' && por === 'auto' ? icon : esc(icon)}<span class="act-who">${esc(nome.charAt(0))}</span></div>
+        <div class="act-main">
+          <div class="act-text">${text}</div>
+          <div class="act-line">${line}</div>
+          <div class="act-when">${esc(fmtWhen(when(r)))}${isNew ? ` · <span class="act-new">${t('novo')}</span>` : ''}</div>
+        </div>
+      </li>`;
+  }).join('');
+  const banner = novos.size
+    ? `<div class="act-banner"><span>${t(novos.size === 1 ? '{n} novidade desde sua última visita' : '{n} novidades desde sua última visita', { n: `<strong>${novos.size}</strong>` })}</span>
+        <button class="link small" data-act="mark-seen">${t('Marcar como visto')}</button></div>` : '';
+  return banner + `<ul class="act-list">${items}</ul>`
+    + (f.more ? `<p class="muted small center">${t('Mostrando os meses já carregados. Role a aba Grupos para carregar meses anteriores.')}</p>` : '');
+}
+
+/* ---------- aba Conta: mesmas seções do Splitwise ---------- */
+
+const accRow = (k, label, icon = '', extra = '') =>
+  `<button class="acc-row" data-act="acc" data-k="${k}">${icon ? `<span class="acc-ic">${icon}</span>` : ''}<span class="acc-label">${label}</span>${extra}<span class="acc-chev">›</span></button>`;
+
+function accountView() {
+  const me = state.me;
+  const theme = t({ auto: 'Automática', light: 'Clara', dark: 'Escura' }[lsGet('bf.theme') || 'auto']);
+  const idioma = lang === 'en' ? 'English' : 'Português';
+  return `<section class="acc-profile">
+      <span class="acc-avatar">${esc((me.nome || '?').charAt(0).toUpperCase())}</span>
+      <div class="acc-id"><div class="acc-name">${esc(me.nome)}</div><div class="acc-email">${esc(me.email || '')}</div></div>
+      <button class="link acc-edit" data-act="acc" data-k="edit">${t('Editar')}</button>
+    </section>
+    <div class="acc-group">
+      ${accRow('invite', t('Convidar {nome}', { nome: esc(plainName(other(me.key))) }), '🔗')}
+      ${accRow('plan', 'Budget Family', '💎', `<span class="acc-tag">${t('tudo liberado')}</span>`)}
+    </div>
+    <h3 class="acc-head">${t('Ferramentas')}</h3>
+    <div class="acc-group">
+      ${accRow('import', t('Importar extrato'), '📄')}
+      ${accRow('splitwise', t('Importar do Splitwise'), '🟢')}
+      ${accRow('recurring', t('Despesas recorrentes'), ICON_REPEAT)}
+      ${accRow('refresh', t('Atualizar dados'), '🔄')}
+      ${api.isDemo() ? accRow('reset', t('Recomeçar demonstração'), '🧪') : ''}
+    </div>
+    <h3 class="acc-head">${t('Preferências')}</h3>
+    <div class="acc-group">
+      ${accRow('notifications', t('Notificações'), '', `<span class="acc-value">${lsGet('bf.push') === '1' ? t('Ligados') : t('Desligados')}</span>`)}
+      ${accRow('security', t('Segurança'))}
+      ${accRow('appearance', t('Aparência'), '', `<span class="acc-value">${theme}</span>`)}
+      ${accRow('language', t('Idioma'), '', `<span class="acc-value">${idioma}</span>`)}
+    </div>
+    <h3 class="acc-head">${t('Ajuda e suporte')}</h3>
+    <div class="acc-group">
+      ${accRow('help', t('Central de ajuda'))}
+      ${accRow('contact', t('Fale conosco'), '', `<span class="acc-value acc-mail">${CONTACT_EMAIL}</span>`)}
+    </div>
+    <button class="acc-logout" data-act="acc" data-k="logout">${t('Sair')}</button>
+    <p class="muted small center">Budget Family${api.isDemo() ? ` · ${t('modo demonstração')}` : ''}</p>`;
+}
+
+function infoSheet(title, body, wire) {
+  openSheet(`
+    <div class="sheet-head">
+      <button type="button" class="link" data-close>${t('Fechar')}</button>
+      <h2>${title}</h2>
+      <span class="spacer"></span>
+    </div>${body}`, wire);
+}
+
+function accountAction(k) {
+  const me = state.me;
+  if (k === 'import') return openImport();
+  if (k === 'splitwise') return openSplitwiseImport();
+  if (k === 'recurring') return openRecurringList();
+  if (k === 'refresh') { toast(t('Atualizando…')); return loadFeed(); }
+  if (k === 'reset') {
+    localStorage.removeItem('bf.demo.db');
+    Object.keys(localStorage).filter((x) => x.startsWith('bf.view.') || x === 'bf.feed').forEach((x) => localStorage.removeItem(x));
+    state.feed = null;
+    toast(t('Demonstração recomeçada'), 'ok');
+    return loadFeed();
+  }
+  if (k === 'logout') {
+    api.call('logout').catch(() => {});
+    window.google?.accounts?.id?.disableAutoSelect();
+    api.clearSession();
+    caches?.delete('bf-auth').catch(() => {});
+    if (location.search && !api.isDemo()) history.replaceState(null, '', location.pathname);
+    return renderLogin();
+  }
+  if (k === 'appearance') {
+    const cur = lsGet('bf.theme') || 'auto';
+    const opt = (v, l, d) => `<button class="acc-row" data-theme-v="${v}"><span class="acc-label">${t(l)}<span class="muted small acc-desc">${t(d)}</span></span><span class="acc-check">${cur === v ? '✓' : ''}</span></button>`;
+    openSheet(`
+      <div class="sheet-head"><button type="button" class="link" data-close>${t('Fechar')}</button><h2>${t('Aparência')}</h2><span class="spacer"></span></div>
+      <div class="acc-group">${opt('auto', 'Automática', 'Segue o iPhone')}${opt('light', 'Clara', 'Sempre creme')}${opt('dark', 'Escura', 'Sempre escuro')}</div>`, (root) => {
+      root.querySelectorAll('[data-theme-v]').forEach((b) => b.addEventListener('click', () => {
+        lsSet('bf.theme', b.dataset.themeV);
+        applyTheme(b.dataset.themeV);
+        closeSheet();
+        renderView();
+      }));
+    });
+    return;
+  }
+  if (k === 'language') {
+    const opt = (v, l, d) => `<button class="acc-row" data-lang-v="${v}"><span class="acc-label">${l}<span class="muted small acc-desc">${d}</span></span><span class="acc-check">${lang === v ? '✓' : ''}</span></button>`;
+    openSheet(`
+      <div class="sheet-head"><button type="button" class="link" data-close>${t('Fechar')}</button><h2>${t('Idioma')}</h2><span class="spacer"></span></div>
+      <div class="acc-group">${opt('pt', 'Português', 'Português (Brasil)')}${opt('en', 'English', 'English (Canada)')}</div>`, (root) => {
+      root.querySelectorAll('[data-lang-v]').forEach((b) => b.addEventListener('click', () => {
+        if (b.dataset.langV === lang) return closeSheet();
+        setLang(b.dataset.langV);
+      }));
+    });
+    return;
+  }
+  if (k === 'edit') {
+    openSheet(`
+      <form id="profile-form" autocomplete="off" novalidate>
+        <div class="sheet-head"><button type="button" class="link" data-close>${t('Cancelar')}</button><h2>${t('Seu perfil')}</h2><span class="spacer"></span></div>
+        <p class="center"><span class="acc-avatar big" id="pf-av">${esc((me.nome || '?').charAt(0).toUpperCase())}</span></p>
+        <label class="field-label" for="pf-nome">${t('Nome no app')}</label>
+        <input id="pf-nome" name="nome" class="field" maxlength="40" value="${esc(me.nome)}" enterkeyhint="done">
+        <p class="muted small">${t('É o nome que a outra pessoa vê nos lançamentos e avisos. O e-mail ({e}) vem da sua conta Google.', { e: esc(me.email || '') })}</p>
+        <p class="error-msg" id="form-error"></p>
+        <button type="submit" class="btn primary block">${t('Salvar')}</button>
+      </form>`, (root) => {
+      const form = $('#profile-form', root);
+      form.nome.addEventListener('input', () => { $('#pf-av', root).textContent = (form.nome.value.trim() || '?').charAt(0).toUpperCase(); });
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const nome = form.nome.value.trim();
+        if (!nome) { $('#form-error', root).textContent = t('Informe um nome.'); return; }
+        const res = await mutate('updateProfile', { nome }, t('Nome atualizado'), form.querySelector('[type=submit]'));
+        if (res) { applyBoot(res); api.updateBoot(res); renderView(); }
+      });
+    });
+    return;
+  }
+  if (k === 'invite') {
+    return infoSheet(t('Convidar {nome}', { nome: esc(plainName(other(me.key))) }), `
+      <p>${t('Para {nome} usar o app no iPhone:', { nome: esc(plainName(other(me.key))) })}</p>
+      <ol class="acc-steps"><li>${t('Abra o link do app no Safari.')}</li><li>${t('Toque em Compartilhar → <strong>Adicionar à Tela de Início</strong>.')}</li><li>${t('Entre com a conta Google autorizada.')}</li></ol>
+      <button class="btn primary block" id="copy-link">${t('Copiar link do app')}</button>`, (root) => {
+      $('#copy-link', root).addEventListener('click', async () => {
+        const url = location.origin + location.pathname;
+        try { await navigator.clipboard.writeText(url); toast(t('Link copiado'), 'ok'); } catch { toast(url); }
+      });
+    });
+  }
+  if (k === 'plan') {
+    return infoSheet('Budget Family', `
+      <p class="center">💎</p>
+      <p class="center">${t('Sem assinatura, sem limite de despesas por dia e sem anúncios. Busca, recibos, recorrências, categorias e importação já estão incluídos.')}</p>`);
+  }
+  if (k === 'notifications') return openNotifications();
+  if (k === 'security') {
+    return infoSheet(t('Segurança'), `<ul class="acc-steps"><li>${t('Login com a conta Google: o app não guarda senha.')}</li>
+      <li>${t('Só 2 e-mails autorizados conseguem ler ou gravar dados.')}</li>
+      <li>${t('Os dados ficam na sua planilha no Google Drive.')}</li></ul>
+      <p class="muted small">${t('Conectado como {v}.', { v: esc(me.email || me.nome) })}</p>`);
+  }
+  if (k === 'help') {
+    return openSheet(`
+      <div class="sheet-head"><button type="button" class="link" data-close>${t('Fechar')}</button><h2>${t('Central de ajuda')}</h2><span class="spacer"></span></div>
+      <p class="muted small">${t('Um passo a passo de tudo o que o app faz. Toque num tópico para abrir.')}</p>
+      ${helpHtml()}
+      <button type="button" class="btn block" data-act-contact>${t('Ainda com dúvida? Fale conosco')}</button>`, (root) => {
+      root.querySelector('[data-act-contact]').addEventListener('click', () => accountAction('contact'));
+    }, { tall: true });
+  }
+  if (k === 'contact') {
+    const subject = encodeURIComponent('Budget Family');
+    return infoSheet(t('Fale conosco'), `
+      <p>${t('Dúvidas, ideias ou algo que não funcionou? Mande um e-mail:')}</p>
+      <a class="btn primary block" href="mailto:${CONTACT_EMAIL}?subject=${subject}">✉️ ${CONTACT_EMAIL}</a>
+      <button type="button" class="btn block" id="copy-mail">${t('Copiar e-mail')}</button>
+      <p class="muted small">${t('Conte o que aconteceu e, se puder, mande um print da tela.')}</p>`, (root) => {
+      $('#copy-mail', root).addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(CONTACT_EMAIL); toast(t('E-mail copiado'), 'ok'); } catch { toast(CONTACT_EMAIL); }
+      });
+    });
+  }
+
+}
+
+function applyTheme(v) {
+  const root = document.documentElement;
+  if (v === 'light' || v === 'dark') root.dataset.theme = v; else delete root.dataset.theme;
+  const meta = document.querySelectorAll('meta[name="theme-color"]');
+  meta.forEach((m) => {
+    const own = (m.getAttribute('media') || '').includes('dark') ? '#1a1d14' : '#f4ede0';
+    m.setAttribute('content', v === 'auto' ? own : v === 'dark' ? '#1a1d14' : '#f4ede0');
+  });
+}
+
+/* ---------- menu (antigo) ---------- */
 
 function openMenu() {
   openSheet(`
@@ -902,3 +1230,153 @@ function openMenu() {
     });
   });
 }
+
+/* ---------- puxar para atualizar ---------- */
+
+function initPullToRefresh() {
+  const ind = document.createElement('div');
+  ind.className = 'ptr';
+  ind.setAttribute('aria-hidden', 'true');
+  ind.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M6 13l6 6l6 -6"/></svg><span class="ptr-spin"></span>';
+  document.body.appendChild(ind);
+  const TRIGGER = 64;
+  let y0 = null;
+  let pull = 0;
+  let busy = false;
+  const place = (d) => {
+    ind.style.transform = `translate(-50%, ${Math.round(d - 56)}px)`;
+    ind.style.opacity = String(Math.min(1, d / 40));
+    ind.classList.toggle('ready', d >= TRIGGER);
+  };
+  const reset = () => { ind.classList.remove('spinning', 'ready'); ind.style.transition = 'transform .25s, opacity .25s'; place(0); setTimeout(() => { ind.style.transition = ''; }, 260); };
+  window.addEventListener('touchstart', (e) => {
+    y0 = null;
+    if (busy || !state.me || sheetOpen() || window.scrollY > 0 || e.touches.length !== 1 || !$('#content')) return;
+    y0 = e.touches[0].clientY;
+    pull = 0;
+  }, { passive: true });
+  window.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    const dy = e.touches[0].clientY - y0;
+    if (dy <= 0 || window.scrollY > 0) { pull = 0; place(0); return; }
+    pull = Math.min(dy * 0.5, 110); // resistência, como no iOS
+    place(pull);
+  }, { passive: true });
+  window.addEventListener('touchend', async () => {
+    if (y0 == null) return;
+    y0 = null;
+    if (pull < TRIGGER) { reset(); return; }
+    busy = true;
+    ind.classList.add('spinning');
+    place(TRIGGER);
+    navigator.vibrate?.(10);
+    try {
+      await Promise.all([
+        loadFeed(),
+        api.call('bootstrap').then((boot) => { applyBoot(boot); api.updateBoot(boot); }).catch(() => {})
+      ]);
+      renderView();
+      toast(t('Atualizado'), 'ok');
+    } finally {
+      busy = false;
+      reset();
+    }
+  });
+}
+
+/* ---------- avisos no iPhone (Web Push) ---------- */
+
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isStandalone = () => window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+
+/** O service worker precisa da sessão para buscar o texto dos avisos. */
+function syncPushAuth() {
+  const s = api.getSession();
+  if (!s || api.isDemo() || !('caches' in window)) return;
+  caches.open('bf-auth').then((c) => c.put('auth', new Response(JSON.stringify({ session: s.token, api: API_URL, lang }),
+    { headers: { 'Content-Type': 'application/json' } }))).catch(() => {});
+}
+
+async function currentPushSub() {
+  if (!pushSupported()) return null;
+  try {
+    // getRegistration não fica esperando quando ainda não há service worker (ready ficaria).
+    const reg = await navigator.serviceWorker.getRegistration();
+    return reg ? await reg.pushManager.getSubscription() : null;
+  } catch { return null; }
+}
+
+function b64ToBytes(s) {
+  const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
+  return Uint8Array.from(b, (ch) => ch.charCodeAt(0));
+}
+
+async function openNotifications() {
+  const other = esc(plainName(other_()));
+  const head = `<div class="sheet-head"><button type="button" class="link" data-close>${t('Fechar')}</button><h2>${t('Notificações')}</h2><span class="spacer"></span></div>`;
+  let body;
+  const sub = api.isDemo() ? null : await currentPushSub();
+  const on = Boolean(sub) && window.Notification?.permission === 'granted';
+  if (api.isDemo()) {
+    body = `<p>${t('Na demonstração os avisos ficam desligados. No app de verdade você recebe um aviso no iPhone quando {nome} lançar algo.', { nome: other })}</p>`;
+  } else if (!pushSupported() || !isStandalone()) {
+    body = `<p>${t('Para receber avisos, o app precisa estar na Tela de Início:')}</p>
+      <ol class="acc-steps"><li>${t('Abra o link do app no Safari.')}</li><li>${t('Toque em Compartilhar → <strong>Adicionar à Tela de Início</strong>.')}</li><li>${t('Abra pelo ícone e volte aqui.')}</li></ol>
+      <p class="muted small">${t('Precisa do iOS 16.4 ou mais novo.')}</p>`;
+  } else if (window.Notification.permission === 'denied') {
+    body = `<p>${t('Os avisos estão bloqueados para o Budget. Ative em Ajustes do iPhone → Notificações → Budget e volte aqui.')}</p>`;
+  } else {
+    body = `<div class="push-state ${on ? 'on' : ''}"><span class="push-dot"></span>${on ? t('Avisos ligados neste iPhone') : t('Avisos desligados')}</div>
+      <p>${t('Você recebe um aviso quando {nome} adicionar ou mudar uma despesa ou registrar um acerto.', { nome: other })}</p>
+      ${on ? `<button class="btn block" id="push-test">${t('Enviar aviso de teste')}</button>
+        <button class="btn danger outline block" id="push-off">${t('Desligar avisos')}</button>`
+        : `<button class="btn primary block" id="push-on">${t('Ligar avisos')}</button>`}
+      <p class="muted small">${t('Cada pessoa liga no próprio iPhone.')}</p>`;
+  }
+  openSheet(head + body, (root) => {
+    $('#push-on', root)?.addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget;
+      btn.disabled = true;
+      try {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') { toast(t('Permissão negada.'), 'error'); return openNotifications(); }
+        const { key } = await api.call('pushKey');
+        const reg = await navigator.serviceWorker.ready;
+        const s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+        await api.call('savePush', { subscription: s.toJSON(), lang });
+        syncPushAuth();
+        lsSet('bf.push', '1');
+        toast(t('Avisos ligados'), 'ok');
+        api.call('testPush').catch(() => {});
+        openNotifications();
+        renderView();
+      } catch (err) {
+        btn.disabled = false;
+        handleError(err);
+      }
+    });
+    $('#push-test', root)?.addEventListener('click', async (ev) => {
+      ev.currentTarget.disabled = true;
+      try {
+        const r = await api.call('testPush');
+        toast(r.sent ? t('Aviso enviado. Ele chega em alguns segundos.') : t('Nenhum aparelho recebeu. Desligue e ligue de novo.'), r.sent ? 'ok' : 'error');
+      } catch (err) { handleError(err); }
+      ev.currentTarget.disabled = false;
+    });
+    $('#push-off', root)?.addEventListener('click', async () => {
+      const s = await currentPushSub();
+      try { if (s) { await api.call('deletePush', { subscription: { endpoint: s.endpoint } }); await s.unsubscribe(); } } catch (err) { handleError(err); }
+      lsSet('bf.push', '0');
+      toast(t('Avisos desligados'));
+      openNotifications();
+      renderView();
+    });
+  });
+}
+
+const other_ = () => (state.me?.key === 'rafael' ? 'esposa' : 'rafael');
+
+// Toque no aviso com o app aberto: o service worker pede para mostrar a Atividade.
+navigator.serviceWorker?.addEventListener('message', (ev) => {
+  if (ev.data?.type === 'open-tab' && state.me) { setTab(ev.data.tab || 'atividade'); loadFeed(); }
+});

@@ -3,7 +3,8 @@
 import { splitEqual } from './money.js';
 import { materialize } from './recurring.js';
 import { merchantKey } from './csv.js';
-import { buildFeed, buildActivity, listGroups, computeBalance, fold } from './feed.js';
+import { buildFeed, buildActivity, listGroups, computeBalance, fold, refMonth } from './feed.js';
+import { SPLITWISE_ICONS } from './splitwise.js';
 
 const DB_KEY = 'bf.demo.db';
 const CATS = [
@@ -88,17 +89,17 @@ function runRecurring(db) {
 
 function boot() {
   return {
-    me: { key: 'rafael', email: 'demo@example.com', nome: 'Rafael' },
-    people: [{ key: 'rafael', nome: 'Rafael' }, { key: 'esposa', nome: 'Esposa' }],
+    me: { key: 'rafael', email: 'demo@example.com', nome: load().nome_rafael || 'Rafael' },
+    people: [{ key: 'rafael', nome: load().nome_rafael || 'Rafael' }, { key: 'esposa', nome: 'Esposa' }],
     moeda_padrao: 'CAD',
-    categorias: CATS
+    categorias: [...CATS, ...(load().categoriasExtra || [])]
   };
 }
 
 function month(db, m) {
   const desc = (a, b) => (a.data !== b.data ? (a.data < b.data ? 1 : -1) : (a.criado_em < b.criado_em ? 1 : -1));
-  const exps = db.expenses.filter((e) => e.data.slice(0, 7) === m).sort(desc);
-  const sets = db.settlements.filter((s) => s.data.slice(0, 7) === m).sort(desc);
+  const exps = db.expenses.filter((e) => refMonth(e) === m).sort(desc);
+  const sets = db.settlements.filter((s) => refMonth(s) === m).sort(desc);
   const totals = {};
   exps.forEach((e) => {
     const t = totals[e.moeda] ||= { total: 0, pago: { rafael: 0, esposa: 0 }, parte: { rafael: 0, esposa: 0 } };
@@ -169,7 +170,7 @@ export async function handle({ action, payload = {} }) {
   await new Promise((r) => setTimeout(r, 250)); // simula a latência
   const db = load();
   const res = await dispatch(action, payload, db);
-  const mutations = ['saveExpense', 'deleteExpense', 'saveSettlement', 'deleteSettlement', 'saveRecurring', 'deleteRecurring', 'importExpenses', 'createGroup', 'renameGroup', 'deleteGroup'];
+  const mutations = ['saveExpense', 'deleteExpense', 'saveSettlement', 'deleteSettlement', 'saveRecurring', 'deleteRecurring', 'importExpenses', 'importSplitwise', 'createGroup', 'renameGroup', 'deleteGroup'];
   if (res && payload.feed && mutations.includes(action)) res.feed = feed(load(), payload.feed);
   return res;
 }
@@ -290,6 +291,39 @@ async function dispatch(action, payload, db) {
       save(db);
       return { created, skipped, view: view() };
     }
+    case 'importSplitwise': {
+      // Planilhas do Splitwise: despesas com as partes exatas, acertos, grupo e mês de referência.
+      const have = new Set([...db.expenses, ...db.settlements].map((x) => x.import_id).filter(Boolean));
+      let created = 0, settled = 0, skipped = 0;
+      const known = new Set([...CATS, ...(db.categoriasExtra || [])].map((k) => k.nome));
+      for (const it of payload.expenses || []) {
+        if (have.has(it.import_id)) { skipped++; continue; }
+        have.add(it.import_id);
+        if (it.categoria && !known.has(it.categoria)) {
+          known.add(it.categoria);
+          (db.categoriasExtra ||= []).push({ id: uid('c'), nome: it.categoria, icone: SPLITWISE_ICONS[it.categoria] || '🧾' });
+        }
+        const x = withParts({ ...it, divisao_tipo: it.divisao_tipo === 'igual' ? 'igual' : 'exato' });
+        // Atividade na data original e em nome de quem pagou (o Splitwise não diz quem lançou).
+        const when = `${it.data}T20:00:00.000Z`;
+        db.expenses.push({ ...x, id: uid('d'), recibo_url: '', recorrente_id: '', criado_por: x.pago_por, criado_em: when, atualizado_em: when, atualizado_por: x.pago_por });
+        created++;
+      }
+      for (const it of payload.settlements || []) {
+        if (have.has(it.import_id)) { skipped++; continue; }
+        have.add(it.import_id);
+        const when = `${it.data}T20:00:00.000Z`;
+        db.settlements.push({ ...it, id: uid('a'), criado_por: it.de, criado_em: when, atualizado_em: when, atualizado_por: it.de });
+        settled++;
+      }
+      save(db);
+      return { created, settled, skipped, categorias: [...CATS, ...(db.categoriasExtra || [])] };
+    }
+    case 'updateProfile':
+      db.nome_rafael = String(payload.nome || '').trim().slice(0, 40) || 'Rafael'; save(db); return boot();
+    case 'pushKey': case 'savePush': case 'deletePush': case 'testPush':
+      throw fail('Na demonstração os avisos ficam desligados.');
+    case 'pushInbox': return { items: [] };
     case 'readReceipt':
       // Demonstração: devolve o texto de um recibo de exemplo, como o OCR do Google faria.
       await new Promise((r) => setTimeout(r, 900));

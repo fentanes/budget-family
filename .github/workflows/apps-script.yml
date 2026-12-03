@@ -1,0 +1,71 @@
+name: Deploy Apps Script
+
+# Publica o servidor (apps-script/) a cada push na main que mexa nele, mantendo a
+# mesma URL /exec. Usa as credenciais do clasp guardadas nos Secrets do repositório:
+#   CLASPRC_JSON   conteúdo de ~/.clasprc.json (login do clasp)
+#   CLASP_JSON     conteúdo de .clasp.json (ID do projeto Apps Script)
+#   DEPLOYMENT_ID  conteúdo de .deployment-id (ID do deploy, AKfycb...)
+# Sem os Secrets, o job só avisa e termina sem erro. Veja SETUP.md, "Publicação automática".
+on:
+  push:
+    branches: [main]
+    paths: ['apps-script/**', 'scripts/deploy.sh', '.github/workflows/apps-script.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apps-script
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+      CLASP_JSON: ${{ secrets.CLASP_JSON }}
+      DEPLOYMENT_ID: ${{ secrets.DEPLOYMENT_ID }}
+    steps:
+      - name: Conferir Secrets
+        id: secrets
+        run: |
+          if [ -z "$CLASPRC_JSON" ] || [ -z "$CLASP_JSON" ] || [ -z "$DEPLOYMENT_ID" ]; then
+            echo "::warning::Secrets do clasp ausentes (CLASPRC_JSON, CLASP_JSON, DEPLOYMENT_ID). O servidor NÃO foi publicado; rode 'npm run deploy' no Mac ou cadastre os Secrets."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.secrets.outputs.ok == 'true'
+
+      - uses: actions/setup-node@v7
+        if: steps.secrets.outputs.ok == 'true'
+        with:
+          node-version: 22
+
+      - name: Instalar clasp
+        if: steps.secrets.outputs.ok == 'true'
+        run: npm ci
+
+      - name: Testes antes de publicar
+        if: steps.secrets.outputs.ok == 'true'
+        run: npm run check && npm test
+
+      - name: Credenciais
+        if: steps.secrets.outputs.ok == 'true'
+        run: |
+          umask 077
+          printf '%s' "$CLASPRC_JSON" > "$HOME/.clasprc.json"
+          printf '%s' "$CLASP_JSON" > .clasp.json
+          printf '%s' "$DEPLOYMENT_ID" > .deployment-id
+
+      - name: Publicar (clasp push + atualizar o deploy)
+        if: steps.secrets.outputs.ok == 'true'
+        run: sh scripts/deploy.sh
+
+      - name: Apagar credenciais
+        if: always()
+        run: rm -f "$HOME/.clasprc.json" .clasp.json .deployment-id

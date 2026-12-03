@@ -2,6 +2,25 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.6.0] - 2026-12-03
+
+### Adicionado
+- Menu de abas embaixo, como no Splitwise: Amigos · Grupos · Atividade · Conta, com o botão "Adicionar despesa" sempre à mão.
+- Aba Amigos (saldo com a outra pessoa), aba Atividade (quem lançou o quê, com as novidades marcadas e o número no ícone) e aba Conta (perfil, ferramentas, preferências, ajuda).
+- Versão em inglês: Conta → Preferências → Idioma (Português / English). Valores e datas no formato de cada idioma.
+- Aparência: automática, clara ou escura.
+- Editar o próprio nome no app (Conta → Editar). Fica na aba Config da planilha.
+- Avisos no iPhone (Web Push) quando a outra pessoa adiciona ou muda uma despesa, registra um acerto ou importa um extrato. Conta → Notificações. Tocar no aviso abre a Atividade.
+- Puxar a tela para baixo atualiza os dados.
+- Central de ajuda com tutorial passo a passo (14 tópicos) e Fale conosco com e-mail.
+- Importar do Splitwise (Conta → Ferramentas): lê os CSVs exportados de cada grupo, com partes exatas, acertos, grupos e as categorias do Splitwise. Não duplica se importar de novo.
+- Publicação automática do servidor pelo GitHub Actions (`apps-script.yml`), usando as credenciais do clasp nos Secrets do repositório. Veja SETUP.md, passo 9.
+- Mês de referência (coluna mes_ref): grupos do Splitwise com mês no nome ("Casa Abril 2025") aparecem naquele mês, mesmo que a data seja outra.
+
+### Corrigido
+- Sair (logout) agora encerra a sessão no servidor.
+- Avisos (toasts) não bloqueiam mais toques nos botões por baixo.
+
 ## [0.5.2] - 2026-12-02
 
 ### Adicionado

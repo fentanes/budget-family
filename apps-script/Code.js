@@ -34,13 +34,14 @@ function doPost(e) {
 // Ações que alteram dados: com payload.feed, a resposta já traz a lista atualizada.
 var MUTATIONS = {
   saveExpense: true, deleteExpense: true, saveSettlement: true, deleteSettlement: true,
-  saveRecurring: true, deleteRecurring: true, importExpenses: true,
+  saveRecurring: true, deleteRecurring: true, importExpenses: true, importSplitwise: true,
   createGroup: true, renameGroup: true, deleteGroup: true
 };
 
 function route_(req) {
   var action = String(req.action || '');
   if (action === 'login') return login_(req.idToken);
+  if (action === 'logout') return logout_(req.session);
 
   var user = requireSession_(req.session);
   var p = req.payload || {};
@@ -51,8 +52,6 @@ function route_(req) {
 
 function dispatch_(action, p, user) {
   switch (action) {
-    case 'logout':
-      return logout_(req.session);
     case 'bootstrap':
       return bootstrap_(user);
     case 'getFeed':
@@ -85,6 +84,20 @@ function dispatch_(action, p, user) {
       return importPreview_(p);
     case 'importExpenses':
       return withLock_(function () { return importExpenses_(p, user); });
+    case 'importSplitwise':
+      return withLock_(function () { return importSplitwise_(p, user); });
+    case 'updateProfile':
+      return withLock_(function () { return updateProfile_(p, user); });
+    case 'pushKey':
+      return pushKey_();
+    case 'savePush':
+      return withLock_(function () { return savePush_(p, user); });
+    case 'deletePush':
+      return withLock_(function () { return deletePush_(p, user); });
+    case 'pushInbox':
+      return withLock_(function () { return pushInbox_(user); });
+    case 'testPush':
+      return testPush_(user);
     case 'readReceipt':
       return readReceipt_(p);
     case 'createGroup':
@@ -107,6 +120,21 @@ function bootstrap_(user) {
     moeda_padrao: cfg.moeda_padrao || 'CAD',
     categorias: listCategories_()
   };
+}
+
+/** Cada pessoa muda o próprio nome exibido (fica na aba Config, chave nome_<pessoa>). */
+function updateProfile_(p, user) {
+  var nome = optText_(p.nome, 40);
+  if (!nome) throw apiError_('Informe um nome.', 'BAD_REQUEST');
+  var sh = sheet_(SHEETS.CONFIG);
+  var key = 'nome_' + user.person;
+  var rows = sh.getDataRange().getValues();
+  var row = -1;
+  for (var i = 1; i < rows.length; i++) if (String(rows[i][0]).trim() === key) { row = i + 1; break; }
+  if (row < 0) sh.appendRow([key, cellValue_('nome', nome), 'Nome exibido no app']);
+  else sh.getRange(row, 2).setNumberFormat('@').setValue(cellValue_('nome', nome));
+  configCache_ = null;
+  return bootstrap_(user);
 }
 
 function listCategories_() {

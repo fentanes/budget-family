@@ -61,6 +61,7 @@ function getById_(name, id) {
 /** Grava o objeto na linha indicada (ou numa nova linha se row < 0). */
 function writeRow_(name, obj, row) {
   var sh = sheet_(name);
+  ensureHeaders_(sh, name);
   var headers = HEADERS[name];
   if (row < 0) row = sh.getLastRow() + 1;
   if (row > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 50);
@@ -73,6 +74,7 @@ function writeRow_(name, obj, row) {
 function appendRows_(name, objs) {
   if (!objs.length) return;
   var sh = sheet_(name);
+  ensureHeaders_(sh, name);
   var headers = HEADERS[name];
   var start = sh.getLastRow() + 1;
   var needed = start + objs.length - 1 - sh.getMaxRows();
@@ -83,6 +85,19 @@ function appendRows_(name, objs) {
   range.setValues(objs.map(function (o) {
     return headers.map(function (h) { return cellValue_(h, o[h]); });
   }));
+}
+
+/** Colunas novas (ex.: mes_ref) entram no fim do cabeçalho sozinhas, sem precisar rodar setup(). */
+var headersChecked_ = {};
+function ensureHeaders_(sh, name) {
+  if (headersChecked_[name]) return;
+  var headers = HEADERS[name];
+  if (sh.getMaxColumns() < headers.length) sh.insertColumnsAfter(sh.getMaxColumns(), headers.length - sh.getMaxColumns());
+  var first = sh.getRange(1, 1, 1, headers.length).getValues()[0];
+  headers.forEach(function (h, i) {
+    if (first[i] === '' || first[i] == null) sh.getRange(1, i + 1).setValue(h).setFontWeight('bold');
+  });
+  headersChecked_[name] = true;
 }
 
 function cellValue_(header, v) {

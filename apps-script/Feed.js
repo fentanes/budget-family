@@ -39,6 +39,11 @@ function fold_(s) {
   return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 }
 
+/** Mês em que o lançamento aparece: mes_ref (AAAA-MM) ou o mês da data. Igual a refMonth() de docs/js/feed.js. */
+function refMonth_(r) {
+  return /^\d{4}-\d{2}$/.test(String(r.mes_ref || '')) ? r.mes_ref : String(r.data).slice(0, 7);
+}
+
 function byDateDesc_(a, b) {
   if (a.data !== b.data) return a.data < b.data ? 1 : -1;
   return a.criado_em < b.criado_em ? 1 : (a.criado_em > b.criado_em ? -1 : 0);
@@ -66,7 +71,7 @@ function buildFeed_(expenses, settlements, o) {
   });
 
   var keys = {};
-  exps.concat(sets).forEach(function (r) { keys[String(r.data).slice(0, 7)] = true; });
+  exps.concat(sets).forEach(function (r) { keys[refMonth_(r)] = true; });
   if (!grupo && !words.length && o.today) keys[o.today.slice(0, 7)] = true; // o mês atual sempre aparece
   var all = Object.keys(keys).sort().reverse();
 
@@ -76,7 +81,7 @@ function buildFeed_(expenses, settlements, o) {
   var budget = FEED_SEARCH_LIMIT;
 
   var months = page.map(function (m) {
-    var inM = function (r) { return String(r.data).slice(0, 7) === m; };
+    var inM = function (r) { return refMonth_(r) === m; };
     var me = exps.filter(inM).sort(byDateDesc_);
     var ms = sets.filter(inM).sort(byDateDesc_);
     if (words.length) { me = me.slice(0, Math.max(0, budget)); budget -= me.length; }

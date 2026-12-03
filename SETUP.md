@@ -156,6 +156,31 @@ Uma origem nova pode levar alguns minutos para valer. Se o botão do Google most
 
 ---
 
+## 9. Publicação automática do servidor (opcional, recomendado)
+
+Com isto, todo push na `main` que mexa em `apps-script/` publica o servidor sozinho
+(workflow `.github/workflows/apps-script.yml`), sem precisar rodar `npm run deploy` no Mac.
+
+1. No Mac, no Terminal, copie cada arquivo (um de cada vez) para a área de transferência:
+   ```bash
+   pbcopy < ~/.clasprc.json
+   pbcopy < ~/Documents/Claude/Projetos/"Budget Family"/.clasp.json
+   pbcopy < ~/Documents/Claude/Projetos/"Budget Family"/.deployment-id
+   ```
+2. No GitHub: repositório → **Settings → Secrets and variables → Actions → New repository secret**.
+   Crie três secrets, colando o conteúdo de cada arquivo:
+   | Nome | Conteúdo de |
+   |---|---|
+   | `CLASPRC_JSON` | `~/.clasprc.json` |
+   | `CLASP_JSON` | `.clasp.json` |
+   | `DEPLOYMENT_ID` | `.deployment-id` |
+3. Teste: **Actions → Deploy Apps Script → Run workflow**. Deve terminar com
+   "Deploy atualizado: https://script.google.com/macros/s/…/exec".
+
+Se um dia trocar a senha do Google ou revogar o clasp, rode `npx clasp login` no Mac e
+atualize o secret `CLASPRC_JSON` com o novo `~/.clasprc.json`. Sem os secrets, o workflow
+só mostra um aviso e o servidor continua precisando de `npm run deploy`.
+
 ## Dia a dia
 
 - **Mudou o backend** (`apps-script/`): `npm run deploy`.

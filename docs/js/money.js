@@ -1,3 +1,4 @@
+import { LOCALE, lang } from './i18n.js';
 // Dinheiro sempre em centavos inteiros nos cálculos, para não ter erro de arredondamento.
 
 export const toCents = (v) => Math.round(Number(v || 0) * 100);
@@ -17,7 +18,7 @@ export function parseMoney(input) {
   return Math.round(n * 100);
 }
 
-export const centsToInput = (c) => (c / 100).toFixed(2).replace('.', ',');
+export const centsToInput = (c) => (lang === 'en' ? (c / 100).toFixed(2) : (c / 100).toFixed(2).replace('.', ','));
 
 let defaultCurrency = 'CAD';
 export function setDefaultCurrency(c) { defaultCurrency = c || 'CAD'; }
@@ -28,7 +29,7 @@ export function fmt(amount, moeda = defaultCurrency) {
   if (!fmtCache.has(moeda)) {
     let f;
     try {
-      f = new Intl.NumberFormat('pt-BR', {
+      f = new Intl.NumberFormat(LOCALE, {
         style: 'currency',
         currency: moeda,
         currencyDisplay: moeda === defaultCurrency ? 'narrowSymbol' : 'symbol'

@@ -1,3 +1,4 @@
+import { t, lang } from './i18n.js';
 // Estado e utilidades de interface compartilhados pelas telas.
 import * as api from './api.js';
 import { parseMoney, fmt, splitEqual, splitPercent, centsToInput, toCents } from './money.js';
@@ -55,7 +56,7 @@ export function handleError(err) {
     hooks.renderLogin(err.message);
     return;
   }
-  const msg = err.message || 'Algo deu errado.';
+  const msg = err.message || t('Algo deu errado.');
   // Com um formulário aberto, o toast ficaria atrás do <dialog>: mostra no próprio formulário.
   const formError = sheet().open && $('#form-error', sheet());
   if (formError) formError.textContent = msg;
@@ -127,7 +128,7 @@ export function initSheet() {
 /** Chama a API com o mês atual, fecha o formulário e atualiza a tela. */
 export async function mutate(action, payload, okMsg, btn, { keepOpen = false } = {}) {
   const label = btn?.textContent;
-  if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
+  if (btn) { btn.disabled = true; btn.textContent = t('Salvando…'); }
   try {
     const res = await api.call(action, { ...payload, feed: feedQuery() });
     if (!keepOpen) closeSheet();
@@ -159,11 +160,11 @@ export function categoryChips(selected) {
 }
 
 export function categoryOptions(selected) {
-  return `<option value="">Sem categoria</option>` + state.categorias.map((c) =>
+  return `<option value="">${t('Sem categoria')}</option>` + state.categorias.map((c) =>
     `<option value="${esc(c.nome)}" ${c.nome === selected ? 'selected' : ''}>${esc(c.icone)} ${esc(c.nome)}</option>`).join('');
 }
 
-export const peopleOptions = () => state.people.map((p) => [p.key, p.key === state.me.key ? 'Você' : p.nome]);
+export const peopleOptions = () => state.people.map((p) => [p.key, p.key === state.me.key ? t('Você') : p.nome]);
 
 /** Campos de valor + quem pagou + divisão, usados por despesa e recorrência. x = registro existente ou padrão. */
 export function moneyAndSplitHtml(x, editing) {
@@ -181,11 +182,11 @@ export function moneyAndSplitHtml(x, editing) {
 export const amountHtml = (x, editing) => `
     <div class="amount-row">
       <select name="moeda" class="currency">${currencyOptions(x.moeda)}</select>
-      <input name="valor" class="amount" inputmode="decimal" placeholder="0,00" value="${editing ? centsToInput(toCents(x.valor)) : ''}" required>
+      <input name="valor" class="amount" inputmode="decimal" placeholder="${lang === 'en' ? '0.00' : '0,00'}" value="${editing ? centsToInput(toCents(x.valor)) : ''}" required>
     </div>`;
 
 export const descHtml = (x) =>
-  `<input name="descricao" class="field" placeholder="Descrição (ex.: Costco)" maxlength="200" value="${esc(x.descricao || '')}" autocomplete="off" required>`;
+  `<input name="descricao" class="field" placeholder="${t('Descrição (ex.: Costco)')}" maxlength="200" value="${esc(x.descricao || '')}" autocomplete="off" required>`;
 
 /** Tipo de divisão (Igual / % / Exato) com os campos de cada um. */
 export function splitHtml(x, editing) {
@@ -193,7 +194,7 @@ export function splitHtml(x, editing) {
   const pct = editing && total ? Math.round((toCents(x.parte_rafael) / total) * 10000) / 100 : 50;
   return `
     <div class="field-label">Divisão</div>
-    ${seg('divisao_tipo', [['igual', 'Igual'], ['percentual', '%'], ['exato', 'Exato']], x.divisao_tipo)}
+    ${seg('divisao_tipo', [['igual', t('Igual')], ['percentual', '%'], ['exato', t('Exato')]], x.divisao_tipo)}
     <div class="split-box">
       <div data-split="igual" class="split-preview"></div>
       <div data-split="percentual">
@@ -205,8 +206,8 @@ export function splitHtml(x, editing) {
       </div>
       <div data-split="exato">
         <div class="split-grid">
-          <label>${esc(plainName('rafael'))} <input name="parte_rafael" inputmode="decimal" placeholder="0,00" value="${editing ? centsToInput(toCents(x.parte_rafael)) : ''}"></label>
-          <label>${esc(plainName('esposa'))} <input name="parte_esposa" inputmode="decimal" placeholder="0,00" value="${editing ? centsToInput(toCents(x.parte_esposa)) : ''}"></label>
+          <label>${esc(plainName('rafael'))} <input name="parte_rafael" inputmode="decimal" placeholder="${lang === 'en' ? '0.00' : '0,00'}" value="${editing ? centsToInput(toCents(x.parte_rafael)) : ''}"></label>
+          <label>${esc(plainName('esposa'))} <input name="parte_esposa" inputmode="decimal" placeholder="${lang === 'en' ? '0.00' : '0,00'}" value="${editing ? centsToInput(toCents(x.parte_esposa)) : ''}"></label>
         </div>
         <div class="split-preview"></div>
       </div>
@@ -218,18 +219,18 @@ export function computeParts(form) {
   const total = parseMoney(form.valor.value);
   const tipo = form.divisao_tipo.value;
   const payer = form.pago_por.value;
-  if (!total) return { total: 0, error: 'Informe o valor.' };
+  if (!total) return { total: 0, error: t('Informe o valor.') };
   if (tipo === 'igual') return { total, parts: splitEqual(total, payer) };
   if (tipo === 'percentual') {
     const pct = Number(String(form.pct_rafael.value).replace(',', '.'));
-    if (!isFinite(pct) || pct < 0 || pct > 100) return { total, error: 'Percentual deve ficar entre 0 e 100.' };
+    if (!isFinite(pct) || pct < 0 || pct > 100) return { total, error: t('Percentual deve ficar entre 0 e 100.') };
     return { total, pct, parts: splitPercent(total, pct) };
   }
   const r = parseMoney(form.parte_rafael.value) ?? 0;
   const s = parseMoney(form.parte_esposa.value) ?? 0;
   if (r + s !== total) {
     const diff = total - r - s;
-    return { total, parts: { rafael: r, esposa: s }, error: diff > 0 ? `Faltam ${fmt(diff / 100, form.moeda.value)}` : `Passou ${fmt(-diff / 100, form.moeda.value)}` };
+    return { total, parts: { rafael: r, esposa: s }, error: diff > 0 ? t('Faltam {v}', { v: fmt(diff / 100, form.moeda.value) }) : t('Passou {v}', { v: fmt(-diff / 100, form.moeda.value) }) };
   }
   return { total, parts: { rafael: r, esposa: s } };
 }
@@ -255,7 +256,7 @@ export function updateSplitPreview(form) {
 /** Lê os campos comuns. Retorna { fields } ou { error }. */
 export function readMoneyAndSplit(form) {
   const descricao = form.descricao.value.trim();
-  if (!descricao) return { error: 'Informe a descrição.' };
+  if (!descricao) return { error: t('Informe a descrição.') };
   const c = computeParts(form);
   if (c.error) return { error: c.error };
   return {

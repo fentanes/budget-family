@@ -1,6 +1,6 @@
 {
   "name": "budget-family",
-  "version": "0.2.0",
+  "version": "0.6.0",
   "private": true,
   "description": "PWA de despesas do casal: Google Sheets + Apps Script + GitHub Pages",
   "license": "MIT",

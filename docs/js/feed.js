@@ -5,6 +5,8 @@ const SEARCH_LIMIT = 300;
 const ACTIVITY_LIMIT = 30;
 const PEOPLE = ['rafael', 'esposa'];
 const cents = (v) => Math.round(Number(v) * 100);
+/** Mês em que o lançamento aparece: o mês de referência (ex.: grupo "Casa Abril 2025" do Splitwise) ou o mês da data. */
+export const refMonth = (r) => (/^\d{4}-\d{2}$/.test(String(r.mes_ref || '')) ? r.mes_ref : String(r.data).slice(0, 7));
 
 export const fold = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
@@ -56,7 +58,7 @@ export function buildFeed(expenses, settlements, o) {
     && (!words.length || matches([e.descricao, e.categoria, e.nota, e.grupo, e.valor].join(' '))));
   const sets = grupo ? [] : settlements.filter((s) => !words.length || matches(['acerto', s.nota, s.valor].join(' ')));
 
-  const keys = new Set([...exps, ...sets].map((r) => String(r.data).slice(0, 7)));
+  const keys = new Set([...exps, ...sets].map(refMonth));
   if (!grupo && !words.length && o.today) keys.add(o.today.slice(0, 7));
   const all = [...keys].sort().reverse();
 
@@ -64,7 +66,7 @@ export function buildFeed(expenses, settlements, o) {
   const count = words.length ? all.length : (o.count || FEED_PAGE);
   let budget = SEARCH_LIMIT;
   const months = all.slice(offset, offset + count).map((m) => {
-    const inM = (r) => String(r.data).slice(0, 7) === m;
+    const inM = (r) => refMonth(r) === m;
     let me = exps.filter(inM).sort(byDateDesc);
     const ms = sets.filter(inM).sort(byDateDesc);
     if (words.length) { me = me.slice(0, Math.max(0, budget)); budget -= me.length; }

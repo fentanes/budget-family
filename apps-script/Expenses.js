@@ -23,6 +23,7 @@ function saveExpense_(p, user) {
     e.recibo_url = old.recibo_url;
     e.recorrente_id = old.recorrente_id;
     e.import_id = old.import_id;
+    e.mes_ref = old.mes_ref;
     e.criado_por = old.criado_por;
     e.criado_em = old.criado_em;
   } else {
@@ -30,6 +31,7 @@ function saveExpense_(p, user) {
     e.recibo_url = '';
     e.recorrente_id = '';
     e.import_id = '';
+    e.mes_ref = '';
     e.criado_por = user.person;
     e.criado_em = now;
   }
@@ -38,6 +40,7 @@ function saveExpense_(p, user) {
   e.atualizado_em = now;
   e.atualizado_por = user.person;
   writeRow_(SHEETS.DESPESAS, e, row);
+  notifyOther_(user, 'despesa', e, !x.id);
 
   return { id: e.id, view: p.month ? getMonth_(p.month) : null };
 }
@@ -106,16 +109,21 @@ function saveSettlement_(p, user) {
     if (row < 0) throw apiError_('Acerto não encontrado (talvez apagado).', 'NOT_FOUND');
     var old = getById_(SHEETS.ACERTOS, x.id);
     s.id = old.id;
+    s.import_id = old.import_id;
+    s.mes_ref = old.mes_ref;
     s.criado_por = old.criado_por;
     s.criado_em = old.criado_em;
   } else {
     s.id = newId_('a');
+    s.import_id = '';
+    s.mes_ref = '';
     s.criado_por = user.person;
     s.criado_em = now;
   }
   s.atualizado_em = now;
   s.atualizado_por = user.person;
   writeRow_(SHEETS.ACERTOS, s, row);
+  notifyOther_(user, 'acerto', s, !x.id);
 
   return { id: s.id, view: p.month ? getMonth_(p.month) : null };
 }
@@ -126,7 +134,7 @@ function getMonth_(month) {
   var expenses = readAll_(SHEETS.DESPESAS);
   var settlements = readAll_(SHEETS.ACERTOS);
 
-  var inMonth = function (r) { return String(r.data).slice(0, 7) === month; };
+  var inMonth = function (r) { return refMonth_(r) === month; };
   var byDateDesc = function (a, b) {
     if (a.data !== b.data) return a.data < b.data ? 1 : -1;
     return a.criado_em < b.criado_em ? 1 : -1;

@@ -6,3 +6,6 @@ node_modules/
 # Credenciais do clasp ficam em ~/.clasprc.json — nunca copie para cá.
 .clasprc.json
 .claude/
+# Dados pessoais: exportação do Splitwise e prints (nunca vão para o GitHub)
+split-files/
+Prints Whatsapp/
