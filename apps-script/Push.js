@@ -18,6 +18,9 @@ var PUSH_INBOX_MAX = 10;
 var PUSH_CONTACT = 'mailto:rafaelfentanes@gmail.com';
 
 /* ---------- curva P-256 ---------- */
+// Constantes BigInt: o editor do Apps Script não aceita literais como B0, então usamos BigInt(0).
+var B0 = BigInt(0), B1 = BigInt(1), B2 = BigInt(2), B3 = BigInt(3), B4 = BigInt(4), B8 = BigInt(8), B255 = BigInt(255);
+
 
 var P256_ = {
   p: BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff'),
@@ -26,65 +29,65 @@ var P256_ = {
   gy: BigInt('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5')
 };
 
-function mod_(a, m) { var r = a % m; return r < 0n ? r + m : r; }
+function mod_(a, m) { var r = a % m; return r < B0 ? r + m : r; }
 
 function modPow_(b, e, m) {
-  var r = 1n;
+  var r = B1;
   b = mod_(b, m);
-  while (e > 0n) {
-    if (e & 1n) r = (r * b) % m;
+  while (e > B0) {
+    if (e & B1) r = (r * b) % m;
     b = (b * b) % m;
-    e >>= 1n;
+    e >>= B1;
   }
   return r;
 }
 
-function modInv_(a, m) { return modPow_(mod_(a, m), m - 2n, m); } // m é primo
+function modInv_(a, m) { return modPow_(mod_(a, m), m - B2, m); } // m é primo
 
 // Pontos em coordenadas jacobianas [X, Y, Z]; Z = 0 é o ponto no infinito.
 function ecDouble_(P) {
   var p = P256_.p;
   var X = P[0], Y = P[1], Z = P[2];
-  if (Z === 0n || Y === 0n) return [0n, 1n, 0n];
+  if (Z === B0 || Y === B0) return [B0, B1, B0];
   var delta = (Z * Z) % p;
   var gamma = (Y * Y) % p;
   var beta = (X * gamma) % p;
-  var alpha = (3n * mod_(X - delta, p) * ((X + delta) % p)) % p;
-  var X3 = mod_(alpha * alpha - 8n * beta, p);
+  var alpha = (B3 * mod_(X - delta, p) * ((X + delta) % p)) % p;
+  var X3 = mod_(alpha * alpha - B8 * beta, p);
   var Z3 = mod_((Y + Z) * (Y + Z) - gamma - delta, p);
-  var Y3 = mod_(alpha * mod_(4n * beta - X3, p) - 8n * gamma * gamma, p);
+  var Y3 = mod_(alpha * mod_(B4 * beta - X3, p) - B8 * gamma * gamma, p);
   return [X3, Y3, Z3];
 }
 
 function ecAdd_(P, Q) {
   var p = P256_.p;
-  if (P[2] === 0n) return Q;
-  if (Q[2] === 0n) return P;
+  if (P[2] === B0) return Q;
+  if (Q[2] === B0) return P;
   var Z1Z1 = (P[2] * P[2]) % p;
   var Z2Z2 = (Q[2] * Q[2]) % p;
   var U1 = (P[0] * Z2Z2) % p;
   var U2 = (Q[0] * Z1Z1) % p;
   var S1 = (P[1] * Q[2] * Z2Z2) % p;
   var S2 = (Q[1] * P[2] * Z1Z1) % p;
-  if (U1 === U2) return S1 === S2 ? ecDouble_(P) : [0n, 1n, 0n];
+  if (U1 === U2) return S1 === S2 ? ecDouble_(P) : [B0, B1, B0];
   var H = mod_(U2 - U1, p);
   var R = mod_(S2 - S1, p);
   var H2 = (H * H) % p;
   var H3 = (H2 * H) % p;
   var U1H2 = (U1 * H2) % p;
-  var X3 = mod_(R * R - H3 - 2n * U1H2, p);
+  var X3 = mod_(R * R - H3 - B2 * U1H2, p);
   var Y3 = mod_(R * mod_(U1H2 - X3, p) - S1 * H3, p);
   var Z3 = (H * P[2] * Q[2]) % p;
   return [X3, Y3, Z3];
 }
 
 function ecMul_(k) {
-  var R = [0n, 1n, 0n];
-  var Q = [P256_.gx, P256_.gy, 1n];
-  while (k > 0n) {
-    if (k & 1n) R = ecAdd_(R, Q);
+  var R = [B0, B1, B0];
+  var Q = [P256_.gx, P256_.gy, B1];
+  while (k > B0) {
+    if (k & B1) R = ecAdd_(R, Q);
     Q = ecDouble_(Q);
-    k >>= 1n;
+    k >>= B1;
   }
   return R;
 }
@@ -100,13 +103,13 @@ function ecAffine_(P) {
 
 function bigToBytes_(x, len) {
   var out = [];
-  for (var i = 0; i < len; i++) { out.unshift(Number(x & 255n)); x >>= 8n; }
+  for (var i = 0; i < len; i++) { out.unshift(Number(x & B255)); x >>= B8; }
   return out;
 }
 
 function bytesToBig_(bytes) {
-  var x = 0n;
-  for (var i = 0; i < bytes.length; i++) x = (x << 8n) + BigInt((bytes[i] + 256) % 256);
+  var x = B0;
+  for (var i = 0; i < bytes.length; i++) x = (x << B8) + BigInt((bytes[i] + 256) % 256);
   return x;
 }
 
@@ -122,7 +125,7 @@ function b64urlText_(s) {
 function randomScalar_() {
   var seed = Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid() + Date.now();
   var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, seed, Utilities.Charset.UTF_8);
-  return mod_(bytesToBig_(bytes), P256_.n - 1n) + 1n;
+  return mod_(bytesToBig_(bytes), P256_.n - B1) + B1;
 }
 
 /** Assinatura ECDSA P-256/SHA-256 da mensagem (texto). Devolve 64 bytes r||s. */
@@ -132,10 +135,10 @@ function es256Sign_(message, d) {
   for (;;) {
     var k = randomScalar_();
     var r = mod_(ecAffine_(ecMul_(k))[0], n);
-    if (r === 0n) continue;
+    if (r === B0) continue;
     var s = mod_(modInv_(k, n) * (e + r * d), n);
-    if (s === 0n) continue;
-    if (s > n / 2n) s = n - s; // forma "low-S"
+    if (s === B0) continue;
+    if (s > n / B2) s = n - s; // forma "low-S"
     return bigToBytes_(r, 32).concat(bigToBytes_(s, 32));
   }
 }
