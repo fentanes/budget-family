@@ -89,7 +89,8 @@ hooks.showMonth = showMonth;
 hooks.reload = () => loadFeed();
 initSheet();
 initPullToRefresh();
-init();
+// Só depois de todo o módulo carregar: as telas usam funções e constantes definidas mais abaixo.
+queueMicrotask(init);
 
 function init() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
@@ -1023,8 +1024,9 @@ function activityView(f) {
 
 /* ---------- aba Conta: mesmas seções do Splitwise ---------- */
 
-const accRow = (k, label, icon = '', extra = '') =>
-  `<button class="acc-row" data-act="acc" data-k="${k}">${icon ? `<span class="acc-ic">${icon}</span>` : ''}<span class="acc-label">${label}</span>${extra}<span class="acc-chev">›</span></button>`;
+function accRow(k, label, icon = '', extra = '') {
+  return `<button class="acc-row" data-act="acc" data-k="${k}">${icon ? `<span class="acc-ic">${icon}</span>` : ''}<span class="acc-label">${label}</span>${extra}<span class="acc-chev">›</span></button>`;
+}
 
 function accountView() {
   const me = state.me;
@@ -1374,7 +1376,7 @@ async function openNotifications() {
   });
 }
 
-const other_ = () => (state.me?.key === 'rafael' ? 'esposa' : 'rafael');
+function other_() { return state.me?.key === 'rafael' ? 'esposa' : 'rafael'; }
 
 // Toque no aviso com o app aberto: o service worker pede para mostrar a Atividade.
 navigator.serviceWorker?.addEventListener('message', (ev) => {

@@ -2,6 +2,12 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.6.1] - 2026-12-03
+
+### Corrigido
+- App travava em branco ao abrir quando a última aba usada era Conta (a tela era desenhada antes do módulo terminar de carregar).
+- Avisos: o Apps Script não aceita literais BigInt (0n); trocados por BigInt(0).
+
 ## [0.6.0] - 2026-12-03
 
 ### Adicionado
