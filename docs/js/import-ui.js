@@ -11,8 +11,9 @@ import {
 
 const modes = (ctx) => [['dividir', 'Dividir'], ['meu', ctx.owner === state.me.key ? 'Só meu' : `Só ${plainName(ctx.owner)}`], ['ignorar', 'Ignorar']];
 
-export function openImport() {
-  const ctx = { owner: state.me.key, moeda: state.moeda, rows: null, map: null, fileName: '' };
+/** opts.grupo: importar de dentro de um grupo (as despesas entram nele). */
+export function openImport(opts = {}) {
+  const ctx = { owner: state.me.key, moeda: state.moeda, rows: null, map: null, fileName: '', grupo: opts.grupo || '' };
   renderPick(ctx);
 }
 
@@ -25,6 +26,7 @@ function renderPick(ctx, error = '') {
       <h2>Importar extrato</h2>
       <span class="spacer"></span>
     </div>
+    ${ctx.grupo ? `<p class="note">As despesas importadas entram no grupo <strong>${esc(ctx.grupo)}</strong>.</p>` : ''}
     <p class="muted small">Baixe o extrato do cartão em <strong>CSV</strong> no site ou app do banco e escolha o arquivo.
       Nada é gravado até você confirmar.</p>
     <div class="field-label">De quem é o cartão?</div>
@@ -245,7 +247,7 @@ async function save(ctx, btn) {
     pago_por: ctx.owner,
     modo: it.modo
   }));
-  const res = await mutate('importExpenses', { items },
+  const res = await mutate('importExpenses', { items, grupo: ctx.grupo },
     (r) => `${r.created} importada(s)${r.skipped ? ` · ${r.skipped} já existia(m)` : ''}`, btn);
   if (!res) return;
   // A lista já volta atualizada; se a compra mais recente for antiga, carrega até ela.

@@ -23,6 +23,8 @@ function getFeed_(p, user) {
   });
   out.balance = computeBalance_(expenses, settlements);
   out.grupos = listGroups_(expenses, savedGroups_());
+  out.gruposCfg = groupsCfg_();
+  out.gruposInfo = groupStats_(expenses);
   var seen = PropertiesService.getScriptProperties().getProperty('seen_' + user.person) || '';
   out.activity = seen ? buildActivity_(expenses, settlements, user.person, seen) : [];
   if (!seen) markSeen_(user);
@@ -37,6 +39,28 @@ function markSeen_(user) {
 /** Sem acentos e minúsculo, para a busca. */
 function fold_(s) {
   return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+}
+
+/**
+ * Por grupo: quantas despesas, total e saldo (positivo = Rafael tem a receber), por moeda.
+ * Usado pela lista de grupos (ordenar por valor, filtrar "você deve" / "te devem").
+ */
+function groupStats_(expenses) {
+  var out = {};
+  expenses.forEach(function (e) {
+    if (!e.grupo) return;
+    var g = out[e.grupo] || (out[e.grupo] = { qtd: 0, total: {}, saldo: {} });
+    var c = function (v) { return Math.round(Number(v) * 100); };
+    g.qtd++;
+    g.total[e.moeda] = (g.total[e.moeda] || 0) + c(e.valor);
+    // Mesmo cálculo de computeBalance_: o que o Rafael pagou menos a parte dele.
+    g.saldo[e.moeda] = (g.saldo[e.moeda] || 0) + (e.pago_por === 'rafael' ? c(e.valor) : 0) - c(e.parte_rafael);
+  });
+  Object.keys(out).forEach(function (k) {
+    var g = out[k];
+    Object.keys(g.total).forEach(function (m) { g.total[m] /= 100; g.saldo[m] /= 100; });
+  });
+  return out;
 }
 
 /** Mês em que o lançamento aparece: mes_ref (AAAA-MM) ou o mês da data. Igual a refMonth() de docs/js/feed.js. */
@@ -141,6 +165,8 @@ function renameGroup_(p) {
   })[0];
   if (clash) throw apiError_('Já existe um grupo chamado "' + clash + '".', 'BAD_REQUEST');
   updateGroupColumn_(de, para);
+  var cfg = groupsCfg_();
+  if (cfg[de]) { cfg[para] = cfg[de]; delete cfg[de]; saveGroupsCfg_(cfg); }
   var next = saved.filter(function (g) { return g !== de; });
   next.push(para);
   PropertiesService.getScriptProperties().setProperty('grupos', JSON.stringify(next));
@@ -151,11 +177,14 @@ function renameGroup_(p) {
  * Exclui o grupo. p = { nome, despesas: 'manter' | 'apagar' }.
  * 'manter' (padrão): as despesas ficam no saldo geral, só sem grupo. 'apagar': some com elas.
  */
-function deleteGroup_(p) {
+function deleteGroup_(p, user) {
   var nome = optText_(p.nome, 60);
   if (!nome) throw apiError_('Grupo não informado.', 'BAD_REQUEST');
   var removed = 0;
   if (p.despesas === 'apagar') {
+    // Só apaga junto se todas as despesas do grupo forem de quem está excluindo.
+    var mine = readAll_(SHEETS.DESPESAS).filter(function (e) { return e.grupo === nome; });
+    mine.forEach(function (e) { assertOwner_(e, user, 'excluir'); });
     var sh = sheet_(SHEETS.DESPESAS);
     var col = HEADERS[SHEETS.DESPESAS].indexOf('grupo');
     var last = sh.getLastRow();
@@ -165,12 +194,61 @@ function deleteGroup_(p) {
         if (String(vals[i][0]) === nome) { sh.deleteRow(i + 2); removed++; }
       }
     }
+    mine.forEach(function (e) { logChange_(user, 'despesa', 'excluiu', e, null); });
   } else {
     removed = updateGroupColumn_(nome, '');
   }
   var saved = savedGroups_().filter(function (g) { return g !== nome; });
   PropertiesService.getScriptProperties().setProperty('grupos', JSON.stringify(saved));
+  var cfg = groupsCfg_();
+  delete cfg[nome];
+  saveGroupsCfg_(cfg);
   return { nome: nome, despesas: removed };
+}
+
+/** Configurações de cada grupo: { nome: { icone, pct, moeda, arquivado } }. */
+function groupsCfg_() {
+  try {
+    var o = JSON.parse(PropertiesService.getScriptProperties().getProperty('grupos_cfg') || '{}');
+    return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+function saveGroupsCfg_(cfg) {
+  PropertiesService.getScriptProperties().setProperty('grupos_cfg', JSON.stringify(cfg));
+}
+
+/** Valida as configurações vindas do app. */
+function cleanGroupCfg_(x) {
+  x = x || {};
+  var out = {};
+  var icone = optText_(x.icone, 8);
+  if (icone) out.icone = icone;
+  if (x.pct !== '' && x.pct != null) {
+    var pct = Math.round(Number(x.pct) * 100) / 100;
+    if (!(pct >= 0 && pct <= 100)) throw apiError_('Divisão padrão inválida (0 a 100%).', 'BAD_REQUEST');
+    out.pct = pct;
+  }
+  if (x.moeda) out.moeda = currency_(x.moeda);
+  if (x.arquivado === true || x.arquivado === 'true') out.arquivado = true;
+  return out;
+}
+
+/**
+ * Cria ou atualiza um grupo com suas configurações.
+ * p = { nome (atual; vazio = novo), novoNome, cfg: { icone, pct, moeda, arquivado } }.
+ */
+function saveGroup_(p) {
+  var cfgIn = cleanGroupCfg_(p.cfg);
+  var nome = optText_(p.nome, 60);
+  var novo = optText_(p.novoNome, 60) || nome;
+  var res = nome ? renameGroup_({ de: nome, para: novo }) : createGroup_({ nome: novo });
+  var all = groupsCfg_();
+  all[res.nome] = cfgIn;
+  saveGroupsCfg_(all);
+  return { nome: res.nome };
 }
 
 /** Troca o valor da coluna "grupo" de `de` para `para` (uma única escrita). Devolve quantas mudaram. */

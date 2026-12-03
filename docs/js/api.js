@@ -41,6 +41,10 @@ export class ApiError extends Error {
 }
 
 async function post(body) {
+  // Para testar o modo sem internet: localStorage 'bf.debug.offline' = '1'.
+  if (localStorage.getItem('bf.debug.offline') === '1' && body.action !== 'login') {
+    throw new ApiError('Sem conexão com o servidor.', 'OFFLINE');
+  }
   if (isDemo()) {
     const { handle } = await import('./mock.js');
     return handle(body);

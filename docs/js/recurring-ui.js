@@ -6,8 +6,10 @@ import {
   $, esc, ICON_REPEAT, state, todayISO, shortDate, catIcon, nameOf, handleError, openSheet, mutate, seg,
   moneyAndSplitHtml, readMoneyAndSplit, wireSplit
 } from './ui.js';
+import { t } from './i18n.js';
 
-const FREQS = [['mensal', 'Mensal'], ['semanal', 'Semanal'], ['anual', 'Anual']];
+const FREQS = [['mensal', t('Mensal')], ['semanal', t('Semanal')], ['anual', t('Anual')]];
+const FREQ_NAME = { mensal: t('mensal'), semanal: t('semanal'), anual: t('anual') };
 
 export async function openRecurringList() {
   renderList(state.recurring, !state.recurring);
@@ -21,10 +23,10 @@ export async function openRecurringList() {
 }
 
 function describe(r) {
-  const parts = [r.frequencia];
+  const parts = [FREQ_NAME[r.frequencia] || r.frequencia];
   if (r.parcelas_total > 0) parts.push(`${r.parcelas_geradas}/${r.parcelas_total}`);
-  if (String(r.ativa).toUpperCase() === 'TRUE') parts.push(`próx. ${shortDate(r.proxima_data)}`);
-  else parts.push('encerrada');
+  if (String(r.ativa).toUpperCase() === 'TRUE') parts.push(t('próx. {d}', { d: shortDate(r.proxima_data) }));
+  else parts.push(t('encerrada'));
   return parts.join(' · ');
 }
 
@@ -36,20 +38,20 @@ function renderList(list, loading) {
         <div class="item-title">${esc(r.descricao)}</div>
         <div class="item-sub">${esc(describe(r))}</div>
       </div>
-      <div class="item-amt"><div>${fmt(r.valor, r.moeda)}</div><div class="small muted">${esc(nameOf(r.pago_por))} paga</div></div>
+      <div class="item-amt"><div>${fmt(r.valor, r.moeda)}</div><div class="small muted">${esc(r.pago_por === state.me.key ? t('Você paga') : t('{nome} paga', { nome: nameOf(r.pago_por) }))}</div></div>
     </li>`).join('');
 
   openSheet(`
     <div class="sheet-head">
-      <button type="button" class="link" data-close>Fechar</button>
-      <h2>Recorrentes</h2>
+      <button type="button" class="link" data-close>${t('Fechar')}</button>
+      <h2>${t('Recorrentes')}</h2>
       <span class="spacer"></span>
     </div>
-    <p class="muted small">Lançadas automaticamente todo dia de manhã. Ex.: parcela do carro, aluguel, assinaturas.</p>
+    <p class="muted small">${t('Lançadas automaticamente todo dia de manhã. Ex.: parcela do carro, aluguel, assinaturas.')}</p>
     ${loading ? '<div class="spinner"></div>' : items
       ? `<ul class="list">${items}</ul>`
-      : '<div class="empty"><div class="empty-icon">${ICON_REPEAT}</div><p>Nenhuma recorrência ainda.</p></div>'}
-    <button class="btn primary block" id="r-new">+ Nova recorrência</button>`, (root) => {
+      : `<div class="empty"><div class="empty-icon">${ICON_REPEAT}</div><p>${t('Nenhuma recorrência ainda.')}</p></div>`}
+    <button class="btn primary block" id="r-new">${t('+ Nova recorrência')}</button>`, (root) => {
     $('#r-new', root).addEventListener('click', () => openRecurringForm());
     root.querySelectorAll('[data-rid]').forEach((li) => li.addEventListener('click', () =>
       openRecurringForm(state.recurring.find((r) => r.id === li.dataset.rid))));
@@ -63,21 +65,21 @@ export function openRecurringForm(r) {
     frequencia: 'mensal', proxima_data: todayISO(), parcelas_total: 0, parcelas_geradas: 0, data_fim: '', ativa: 'TRUE'
   };
   const schedule = `
-    <label class="field-label" for="r-next">${editing ? 'Próxima cobrança' : 'Primeira cobrança'}</label>
+    <label class="field-label" for="r-next">${editing ? t('Próxima cobrança') : t('Primeira cobrança')}</label>
     <input id="r-next" name="proxima_data" type="date" class="field" value="${esc(x.proxima_data)}" required>
     ${scheduleHtml(x, editing)}`;
 
   openSheet(`
     <form id="rec-form" autocomplete="off" novalidate>
       <div class="sheet-head">
-        <button type="button" class="link" id="r-back">‹ Lista</button>
-        <h2>${editing ? 'Editar recorrência' : 'Nova recorrência'}</h2>
+        <button type="button" class="link" id="r-back">‹ ${t('Lista')}</button>
+        <h2>${editing ? t('Editar recorrência') : t('Nova recorrência')}</h2>
         <span class="spacer"></span>
       </div>
       ${moneyAndSplitHtml(x, editing).replace('<!--date-->', schedule)}
       <p class="error-msg" id="form-error"></p>
-      <button type="submit" class="btn primary block">Salvar</button>
-      ${editing ? '<button type="button" class="btn danger block" id="btn-delete">Excluir recorrência</button>' : ''}
+      <button type="submit" class="btn primary block">${t('Salvar')}</button>
+      ${editing ? `<button type="button" class="btn danger block" id="btn-delete">${t('Excluir recorrência')}</button>` : ''}
     </form>`, (root) => {
     const form = $('#rec-form', root);
     wireSplit(form);
@@ -92,8 +94,8 @@ export function openRecurringForm(r) {
       if (res) renderList(res.list, false);
     });
     $('#btn-delete', root)?.addEventListener('click', async (ev) => {
-      if (!confirm(`Excluir "${r.descricao}"? As despesas já lançadas continuam no histórico.`)) return;
-      const res = await mutate('deleteRecurring', { id: r.id }, 'Recorrência excluída', ev.currentTarget, { keepOpen: true });
+      if (!confirm(t('Excluir "{d}"? As despesas já lançadas continuam no histórico.', { d: r.descricao }))) return;
+      const res = await mutate('deleteRecurring', { id: r.id }, t('Recorrência excluída'), ev.currentTarget, { keepOpen: true });
       if (res) { state.recurring = res.list; renderList(res.list, false); }
     });
   }, { tall: true });
@@ -107,7 +109,7 @@ export async function openRecurringById(id) {
     }
     const rule = state.recurring.find((r) => r.id === id);
     if (rule) openRecurringForm(rule);
-    else handleError(new Error('A recorrência desta despesa foi excluída.'));
+    else handleError(new Error(t('A recorrência desta despesa foi excluída.')));
   } catch (err) {
     handleError(err);
   }
@@ -116,7 +118,7 @@ export async function openRecurringById(id) {
 /** Salva a regra e atualiza a tela. Usado aqui e em "Nova despesa". */
 export async function saveRecurring(recurring, btn, opts) {
   const res = await mutate('saveRecurring', { recurring },
-    (out) => (out.created ? `Recorrência salva · ${out.created} despesa(s) lançada(s)` : 'Recorrência salva'),
+    (out) => (out.created ? t('Recorrência salva · {n} despesa(s) lançada(s)', { n: out.created }) : t('Recorrência salva')),
     btn, opts);
   if (res) state.recurring = res.list;
   return res;
@@ -126,15 +128,15 @@ export async function saveRecurring(recurring, btn, opts) {
 export function scheduleHtml(x, editing) {
   const active = String(x.ativa ?? 'TRUE').toUpperCase() === 'TRUE';
   return `
-    <div class="field-label">Frequência</div>
+    <div class="field-label">${t('Frequência')}</div>
     ${seg('frequencia', FREQS, x.frequencia || 'mensal')}
     <div class="split-grid">
-      <label>Nº de parcelas <input name="parcelas_total" inputmode="numeric" placeholder="sem fim" value="${x.parcelas_total || ''}"></label>
-      <label>Já lançadas/pagas <input name="parcelas_geradas" inputmode="numeric" placeholder="0" value="${x.parcelas_geradas || ''}"></label>
+      <label>${t('Nº de parcelas')} <input name="parcelas_total" inputmode="numeric" placeholder="${t('sem fim')}" value="${x.parcelas_total || ''}"></label>
+      <label>${t('Já lançadas/pagas')} <input name="parcelas_geradas" inputmode="numeric" placeholder="0" value="${x.parcelas_geradas || ''}"></label>
     </div>
-    <label class="field-label">Termina em (opcional)
+    <label class="field-label">${t('Termina em (opcional)')}
       <input name="data_fim" type="date" class="field" value="${esc(x.data_fim || '')}"></label>
-    ${editing ? `<label class="toggle"><input type="checkbox" name="ativa" ${active ? 'checked' : ''}> Ativa</label>` : ''}
+    ${editing ? `<label class="toggle"><input type="checkbox" name="ativa" ${active ? 'checked' : ''}> ${t('Ativa')}</label>` : ''}
     <p class="note" data-preview></p>`;
 }
 
@@ -155,11 +157,11 @@ export function readRecurring(form, dateName) {
   const start = form[dateName].value;
   const total = form.parcelas_total.value.trim() === '' ? 0 : Number(form.parcelas_total.value);
   const done = form.parcelas_geradas.value.trim() === '' ? 0 : Number(form.parcelas_geradas.value);
-  if (!Number.isInteger(total) || total < 0) return { error: 'Nº de parcelas inválido.' };
-  if (!Number.isInteger(done) || done < 0) return { error: 'Parcelas já lançadas inválido.' };
-  if (total && done >= total) return { error: 'Todas as parcelas já foram lançadas.' };
-  if (!start) return { error: 'Informe a data da cobrança.' };
-  if (form.data_fim.value && form.data_fim.value < start) return { error: 'A data final é antes da primeira cobrança.' };
+  if (!Number.isInteger(total) || total < 0) return { error: t('Nº de parcelas inválido.') };
+  if (!Number.isInteger(done) || done < 0) return { error: t('Parcelas já lançadas inválido.') };
+  if (total && done >= total) return { error: t('Todas as parcelas já foram lançadas.') };
+  if (!start) return { error: t('Informe a data da cobrança.') };
+  if (form.data_fim.value && form.data_fim.value < start) return { error: t('A data final é antes da primeira cobrança.') };
   return {
     recurring: {
       ...base.fields,
@@ -194,8 +196,8 @@ function previewText(form, dateName) {
     d = advanceDate(d, freq, dia);
   }
   const parts = [];
-  if (late) parts.push(`${late === 1 ? '1 lançamento' : `⚠️ ${late} lançamentos`} com data até hoje ${late === 1 ? 'será criado' : 'serão criados'} ao salvar.`);
-  if (next.length) parts.push(`Próximas: ${next.join(', ')}${total || end ? '' : '…'}`);
-  else if (!late) parts.push('Nenhuma cobrança futura.');
+  if (late) parts.push(late === 1 ? t('1 lançamento com data até hoje será criado ao salvar.') : t('⚠️ {n} lançamentos com data até hoje serão criados ao salvar.', { n: late }));
+  if (next.length) parts.push(t('Próximas: {lista}', { lista: next.join(', ') + (total || end ? '' : '…') }));
+  else if (!late) parts.push(t('Nenhuma cobrança futura.'));
   return parts.map(esc).join('<br>');
 }

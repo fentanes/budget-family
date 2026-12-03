@@ -60,6 +60,7 @@ function importExpenses_(p, user) {
   readAll_(SHEETS.DESPESAS).forEach(function (e) { if (e.import_id) existing[e.import_id] = true; });
 
   var now = new Date().toISOString();
+  var grupo = optText_(p.grupo, 60); // importado de dentro de um grupo
   var rows = [];
   var skipped = 0;
   items.forEach(function (it, i) {
@@ -88,6 +89,7 @@ function importExpenses_(p, user) {
     e.recibo_url = '';
     e.recorrente_id = '';
     e.import_id = importId;
+    e.grupo = grupo;
     e.criado_por = user.person;
     e.criado_em = now;
     e.atualizado_em = now;

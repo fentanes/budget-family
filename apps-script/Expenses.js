@@ -19,6 +19,7 @@ function saveExpense_(p, user) {
     row = findRow_(sh, x.id);
     if (row < 0) throw apiError_('Despesa não encontrada (talvez apagada).', 'NOT_FOUND');
     var old = getById_(SHEETS.DESPESAS, x.id);
+    assertOwner_(old, user, 'alterar');
     e.id = old.id;
     e.recibo_url = old.recibo_url;
     e.recorrente_id = old.recorrente_id;
@@ -40,6 +41,7 @@ function saveExpense_(p, user) {
   e.atualizado_em = now;
   e.atualizado_por = user.person;
   writeRow_(SHEETS.DESPESAS, e, row);
+  logChange_(user, 'despesa', x.id ? 'alterou' : 'criou', x.id ? old : null, e);
   notifyOther_(user, 'despesa', e, !x.id);
 
   return { id: e.id, view: p.month ? getMonth_(p.month) : null };
@@ -108,6 +110,7 @@ function saveSettlement_(p, user) {
     row = findRow_(sheet_(SHEETS.ACERTOS), x.id);
     if (row < 0) throw apiError_('Acerto não encontrado (talvez apagado).', 'NOT_FOUND');
     var old = getById_(SHEETS.ACERTOS, x.id);
+    assertOwner_(old, user, 'alterar');
     s.id = old.id;
     s.import_id = old.import_id;
     s.mes_ref = old.mes_ref;
@@ -123,6 +126,7 @@ function saveSettlement_(p, user) {
   s.atualizado_em = now;
   s.atualizado_por = user.person;
   writeRow_(SHEETS.ACERTOS, s, row);
+  logChange_(user, 'acerto', x.id ? 'alterou' : 'criou', x.id ? old : null, s);
   notifyOther_(user, 'acerto', s, !x.id);
 
   return { id: s.id, view: p.month ? getMonth_(p.month) : null };

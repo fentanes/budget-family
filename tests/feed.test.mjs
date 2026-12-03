@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { buildFeed, buildActivity, listGroups } from '../docs/js/feed.js';
+import { buildFeed, buildActivity, listGroups, groupStats, computeBalance } from '../docs/js/feed.js';
 
 const gas = vm.createContext({ console });
 for (const f of ['Config.js', 'Data.js', 'Expenses.js', 'Recurring.js', 'Feed.js']) {
@@ -73,4 +73,13 @@ test('atividade: só o que a outra pessoa mudou depois da última visita', () =>
   assert.equal(a[0].novo, true);
   assert.deepEqual(plain(gas.buildActivity_(EXPS, SETS, 'rafael', seen)), a);
   assert.deepEqual(buildActivity(EXPS, SETS, 'esposa', seen), []);
+});
+
+test('feed: totais e saldo por grupo batem com o saldo das despesas do grupo', () => {
+  const st = groupStats(EXPS);
+  assert.deepEqual(plain(gas.groupStats_(EXPS)), st);
+  const rio = EXPS.filter((x) => x.grupo === 'Férias Rio');
+  assert.equal(st['Férias Rio'].qtd, 2);
+  assert.equal(st['Férias Rio'].total.CAD, 1200);
+  assert.equal(st['Férias Rio'].saldo.CAD, computeBalance(rio, [])[0].rafael);
 });

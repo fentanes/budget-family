@@ -2,6 +2,30 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.7.0] - 2026-12-03
+
+### Adicionado
+- Só quem lançou pode editar ou excluir (o servidor bloqueia). Importados do Splitwise/extrato e lançamentos de recorrências pertencem a quem pagou. Lançamentos da outra pessoa abrem só para ver, com 🔒.
+- Configurações do grupo: nome, ícone, moeda padrão, divisão padrão (ex.: 60/40) e arquivar. Despesas novas dentro do grupo já vêm com a moeda e a divisão dele. Grupos arquivados saem da lista ("Mostrar arquivados").
+- Histórico de alterações em cada despesa e acerto: quem criou, quem mudou o quê (antes → depois) e quando. Fica na aba "Historico" da planilha, criada sozinha.
+- "Desfazer" depois de excluir, e Lixeira (Conta → Ferramentas) com o que foi excluído nos últimos 30 dias.
+- Lançar sem internet: despesas e acertos novos ficam guardados no aparelho e são enviados quando a conexão volta, sem duplicar.
+
+### Corrigido
+- Tela "Excluir grupo" traduzida para o inglês.
+
+## [0.6.2] - 2026-12-03
+
+### Mudado
+- Aba Grupos: lista vertical só com os nomes dos grupos, com filtros Todos · Maior valor · Você deve · Te devem. Saiu a faixa horizontal de grupos e o botão "Importar extrato" da aba.
+- Dentro de um grupo: "‹ Grupos" para voltar, e o botão "Importar extrato" lança as despesas do extrato direto naquele grupo.
+- "Ver todas as despesas" no fim da lista de grupos; tocar de novo na aba Grupos volta para a lista.
+
+### Corrigido
+- Atividade: sem a letra (Y / F) sobre o ícone.
+- Recorrentes: ícone quebrado quando não há nenhuma recorrência.
+- Tela de Recorrentes e os campos "Quem paga" / "Divisão" traduzidos para o inglês.
+
 ## [0.6.1] - 2026-12-03
 
 ### Corrigido

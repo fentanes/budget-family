@@ -84,6 +84,22 @@ export function listGroups(expenses, saved = []) {
   return [...saved.filter((n) => !last[n]).reverse(), ...used];
 }
 
+/** Por grupo: quantas despesas, total e saldo (positivo = Rafael tem a receber), por moeda. */
+export function groupStats(expenses) {
+  const out = {};
+  for (const e of expenses) {
+    if (!e.grupo) continue;
+    const g = out[e.grupo] ||= { qtd: 0, total: {}, saldo: {} };
+    g.qtd++;
+    g.total[e.moeda] = (g.total[e.moeda] || 0) + cents(e.valor);
+    g.saldo[e.moeda] = (g.saldo[e.moeda] || 0) + (e.pago_por === 'rafael' ? cents(e.valor) : 0) - cents(e.parte_rafael);
+  }
+  for (const g of Object.values(out)) {
+    for (const m of Object.keys(g.total)) { g.total[m] /= 100; g.saldo[m] /= 100; }
+  }
+  return out;
+}
+
 export function buildActivity(expenses, settlements, me, seen) {
   const who = (r) => r.atualizado_por || r.criado_por || '';
   const out = [];

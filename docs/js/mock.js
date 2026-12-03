@@ -3,8 +3,9 @@
 import { splitEqual } from './money.js';
 import { materialize } from './recurring.js';
 import { merchantKey } from './csv.js';
-import { buildFeed, buildActivity, listGroups, computeBalance, fold, refMonth } from './feed.js';
+import { buildFeed, buildActivity, listGroups, groupStats, computeBalance, fold, refMonth } from './feed.js';
 import { SPLITWISE_ICONS } from './splitwise.js';
+import { ownerOf, diffRecords } from './rules.js';
 
 const DB_KEY = 'bf.demo.db';
 const CATS = [
@@ -170,7 +171,7 @@ export async function handle({ action, payload = {} }) {
   await new Promise((r) => setTimeout(r, 250)); // simula a latência
   const db = load();
   const res = await dispatch(action, payload, db);
-  const mutations = ['saveExpense', 'deleteExpense', 'saveSettlement', 'deleteSettlement', 'saveRecurring', 'deleteRecurring', 'importExpenses', 'importSplitwise', 'createGroup', 'renameGroup', 'deleteGroup'];
+  const mutations = ['saveExpense', 'deleteExpense', 'saveSettlement', 'deleteSettlement', 'saveRecurring', 'deleteRecurring', 'importExpenses', 'importSplitwise', 'createGroup', 'renameGroup', 'deleteGroup', 'saveGroup', 'restore'];
   if (res && payload.feed && mutations.includes(action)) res.feed = feed(load(), payload.feed);
   return res;
 }
@@ -181,8 +182,39 @@ function feed(db, p = {}) {
   });
   out.balance = computeBalance(db.expenses, db.settlements);
   out.grupos = listGroups(db.expenses, db.grupos || []);
+  out.gruposInfo = groupStats(db.expenses);
+  out.gruposCfg = db.gruposCfg || {};
   out.activity = db.seen ? buildActivity(db.expenses, db.settlements, 'rafael', db.seen) : [];
   return out;
+}
+
+// O usuário da demonstração é sempre o Rafael.
+const ME = 'rafael';
+const NAMES = { rafael: 'Rafael', esposa: 'Esposa' };
+function assertOwner(rec, verbo = 'alterar') {
+  const dono = ownerOf(rec);
+  if (dono && dono !== ME) throw fail(`Só ${NAMES[dono] || dono} pode ${verbo} este lançamento.`, 'NOT_OWNER');
+}
+function log(db, tipo, acao, before, after) {
+  const rec = after || before || {};
+  const h = {
+    id: uid('h'), quando: new Date().toISOString(), por: ME, tipo, registro_id: rec.id || '', acao,
+    descricao: tipo === 'acerto' ? 'Acerto' : rec.descricao || '',
+    mudancas: acao === 'alterou' ? diffRecords(before, after) : {},
+    snapshot: acao === 'excluiu' ? { ...before } : null, restaurado_em: ''
+  };
+  if (acao === 'alterou' && !Object.keys(h.mudancas).length) return '';
+  (db.history ||= []).push(h);
+  return h.id;
+}
+function removeRecord(db, key, tipo, id) {
+  const old = db[key].find((r) => r.id === id);
+  if (!old) throw fail('Registro não encontrado (talvez já excluído).', 'NOT_FOUND');
+  assertOwner(old, 'excluir');
+  db[key] = db[key].filter((r) => r.id !== id);
+  const undo = log(db, tipo, 'excluiu', old, null);
+  save(db);
+  return { id, undo };
 }
 
 async function dispatch(action, payload, db) {
@@ -211,11 +243,38 @@ async function dispatch(action, payload, db) {
       save(db);
       return { nome: para };
     }
+    case 'saveGroup': {
+      const cfg = {};
+      const x = payload.cfg || {};
+      if (x.icone) cfg.icone = String(x.icone).slice(0, 8);
+      if (x.pct !== '' && x.pct != null) {
+        const pct = Math.round(Number(x.pct) * 100) / 100;
+        if (!(pct >= 0 && pct <= 100)) throw fail('Divisão padrão inválida (0 a 100%).');
+        cfg.pct = pct;
+      }
+      if (x.moeda) cfg.moeda = x.moeda;
+      if (x.arquivado) cfg.arquivado = true;
+      const novo = String(payload.novoNome || payload.nome || '').trim();
+      const res = payload.nome
+        ? await dispatch('renameGroup', { de: payload.nome, para: novo }, db)
+        : await dispatch('createGroup', { nome: novo }, db);
+      db.gruposCfg ||= {};
+      if (payload.nome && payload.nome !== res.nome) delete db.gruposCfg[payload.nome];
+      db.gruposCfg[res.nome] = cfg;
+      save(db);
+      return res;
+    }
     case 'deleteGroup': {
       const nome = payload.nome;
       const before = db.expenses.length;
       let n = 0;
-      if (payload.despesas === 'apagar') db.expenses = db.expenses.filter((e) => e.grupo !== nome);
+      if (db.gruposCfg) delete db.gruposCfg[nome];
+      if (payload.despesas === 'apagar') {
+        const doGrupo = db.expenses.filter((e) => e.grupo === nome);
+        doGrupo.forEach((e) => assertOwner(e, 'excluir'));
+        db.expenses = db.expenses.filter((e) => e.grupo !== nome);
+        doGrupo.forEach((e) => log(db, 'despesa', 'excluiu', e, null));
+      }
       else for (const e of db.expenses) if (e.grupo === nome) { e.grupo = ''; n++; }
       db.grupos = (db.grupos || []).filter((g) => g !== nome);
       save(db);
@@ -229,15 +288,50 @@ async function dispatch(action, payload, db) {
     case 'saveExpense': {
       const x = withParts({ ...payload.expense });
       if (!x.id) { x.recorrente_id = ''; x.import_id = ''; x.recibo_url = ''; }
-      const id = upsert(db.expenses, x, 'd'); save(db); return { id, view: view() };
+      const old = x.id ? db.expenses.find((e) => e.id === x.id) : null;
+      if (old) assertOwner(old);
+      const before = old ? { ...old } : null;
+      const id = upsert(db.expenses, x, 'd');
+      log(db, 'despesa', before ? 'alterou' : 'criou', before, db.expenses.find((e) => e.id === id));
+      save(db); return { id, view: view() };
     }
-    case 'deleteExpense':
-      db.expenses = db.expenses.filter((e) => e.id !== payload.id); save(db); return { id: payload.id, view: view() };
+    case 'deleteExpense': return removeRecord(db, 'expenses', 'despesa', payload.id);
     case 'saveSettlement': {
-      const id = upsert(db.settlements, { ...payload.settlement }, 'a'); save(db); return { id, view: view() };
+      const old = payload.settlement.id ? db.settlements.find((r) => r.id === payload.settlement.id) : null;
+      if (old) assertOwner(old);
+      const before = old ? { ...old } : null;
+      const id = upsert(db.settlements, { ...payload.settlement }, 'a');
+      log(db, 'acerto', before ? 'alterou' : 'criou', before, db.settlements.find((r) => r.id === id));
+      save(db); return { id, view: view() };
     }
-    case 'deleteSettlement':
-      db.settlements = db.settlements.filter((s) => s.id !== payload.id); save(db); return { id: payload.id, view: view() };
+    case 'deleteSettlement': return removeRecord(db, 'settlements', 'acerto', payload.id);
+    case 'getHistory': {
+      const list = (db.history || []).filter((h) => h.registro_id === payload.id)
+        .sort((a, b) => (a.quando < b.quando ? 1 : -1))
+        .map((h) => ({ quando: h.quando, por: h.por, acao: h.acao, mudancas: h.mudancas || {} }));
+      return { list };
+    }
+    case 'listTrash': {
+      const since = new Date(Date.now() - 30 * 864e5).toISOString();
+      const list = (db.history || []).filter((h) => h.acao === 'excluiu' && !h.restaurado_em && h.quando >= since && h.snapshot)
+        .sort((a, b) => (a.quando < b.quando ? 1 : -1))
+        .map((h) => ({ id: h.id, quando: h.quando, por: h.por, tipo: h.tipo, descricao: h.descricao,
+          valor: h.snapshot.valor, moeda: h.snapshot.moeda, data: h.snapshot.data, dono: ownerOf(h.snapshot) }));
+      return { list };
+    }
+    case 'restore': {
+      const h = (db.history || []).find((x) => x.id === payload.id);
+      if (!h || h.acao !== 'excluiu' || !h.snapshot) throw fail('Item não está mais na lixeira.', 'NOT_FOUND');
+      if (h.restaurado_em) throw fail('Este item já foi restaurado.');
+      assertOwner(h.snapshot, 'restaurar');
+      const key = h.tipo === 'acerto' ? 'settlements' : 'expenses';
+      if (db[key].some((r) => r.id === h.snapshot.id)) throw fail('Este lançamento já existe.');
+      db[key].push({ ...h.snapshot });
+      h.restaurado_em = new Date().toISOString();
+      log(db, h.tipo, 'restaurou', null, h.snapshot);
+      save(db);
+      return { id: h.snapshot.id, tipo: h.tipo };
+    }
 
     case 'listRecurring': return { list: sortRules(db.recurring) };
     case 'saveRecurring': {
@@ -285,7 +379,7 @@ async function dispatch(action, payload, db) {
           parte_rafael: meu && it.pago_por === 'rafael' ? it.valor : 0,
           parte_esposa: meu && it.pago_por === 'esposa' ? it.valor : 0
         });
-        db.expenses.push({ ...x, id: uid('d'), recibo_url: '', recorrente_id: '', import_id: it.import_id, criado_por: 'rafael', criado_em: now, atualizado_em: now });
+        db.expenses.push({ ...x, grupo: String(payload.grupo || '').slice(0, 60), id: uid('d'), recibo_url: '', recorrente_id: '', import_id: it.import_id, criado_por: 'rafael', criado_em: now, atualizado_em: now });
         created++;
       }
       save(db);

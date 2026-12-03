@@ -5,8 +5,9 @@ import {
   $, esc, ICON_REPEAT, cap, todayISO, state, hooks, plainName, nameOf, other, catIcon,
   handleError, cachedFeed, setFeed, feedQuery, openSheet, closeSheet, sheetOpen, initSheet, mutate, toast,
   seg, currencyOptions, peopleOptions, amountHtml, descHtml, categoryChips, splitHtml, computeParts,
-  readMoneyAndSplit, wireSplit, suggestCategory
+  readMoneyAndSplit, wireSplit, suggestCategory, pendingQueue, flushQueue
 } from './ui.js';
+import { ownerOf } from './rules.js';
 import { openRecurringById, openRecurringList, scheduleHtml, wireSchedulePreview, readRecurring, saveRecurring } from './recurring-ui.js';
 import { parseReceipt, photoToJpegBase64 } from './receipt.js';
 import { openImport } from './import-ui.js';
@@ -71,6 +72,9 @@ let moreObserver;
 let monthObserver;
 let activeMonth = '';
 let jumpingUntil = 0;
+let groupsMode = 'list'; // aba Grupos: 'list' (só os nomes) ou 'all' (todas as despesas)
+let groupSort = 'todos'; // filtro da lista: todos · valor · devo · devem
+let showArchived = false; // aba Grupos: mostrar os grupos arquivados
 const TABS = [
   { id: 'amigos', label: t('Amigos'), title: t('Amigos') },
   { id: 'grupos', label: t('Grupos'), title: 'Budget Family' },
@@ -103,13 +107,16 @@ function init() {
   state.feed = cachedFeed();
   renderShell();
   loadFeed();
+  flushQueue();
   api.call('bootstrap').then((boot) => { applyBoot(boot); api.updateBoot(boot); renderView(); }).catch(handleError);
 }
 
 // Ao voltar para o app (ex.: trocou de app no iPhone), atualiza os dados.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && state.me && !sheetOpen()) loadFeed();
+  if (document.visibilityState === 'visible' && state.me && !sheetOpen()) { loadFeed(); flushQueue(); }
 });
+// A conexão voltou: envia o que foi lançado sem internet.
+window.addEventListener('online', () => { if (state.me) flushQueue(); });
 
 /* ---------- login ---------- */
 
@@ -258,8 +265,8 @@ async function showMonth(ym) {
 function renderView() {
   const content = $('#content');
   if (!content) return;
-  const t = TABS.find((x) => x.id === tab);
-  $('#brand').innerHTML = tab === 'grupos' && state.filter.grupo ? esc(state.filter.grupo) : t.title;
+  const cur = TABS.find((x) => x.id === tab);
+  $('#brand').innerHTML = tab === 'grupos' && state.filter.grupo ? `${esc(groupIcon(state.filter.grupo))} ${esc(state.filter.grupo)}` : cur.title;
   $('#search-btn').hidden = tab !== 'grupos';
   $('#searchbar').hidden = !searchOpen || tab !== 'grupos';
   $('#fab').hidden = tab === 'conta';
@@ -267,13 +274,13 @@ function renderView() {
   if (tab === 'conta') { content.innerHTML = accountView(); return; }
   const f = state.feed;
   if (!f) { content.innerHTML = '<div class="splash"><div class="spinner"></div></div>'; return; }
-  if (tab === 'amigos') { content.innerHTML = friendsView(f); return; }
+  if (tab === 'amigos') { content.innerHTML = pendingBanner() + friendsView(f); return; }
   if (tab === 'atividade') { content.innerHTML = activityView(f); return; }
 
+  if (!state.filter.grupo && !state.filter.q && groupsMode === 'list') { content.innerHTML = pendingBanner() + groupsList(f); return; }
   const top = state.filter.grupo ? groupCard(f) : balanceCard(f.balance);
   if (!f.months.some((m) => m.month === activeMonth)) activeMonth = f.months[0]?.month || '';
-  content.innerHTML = top + groupChips(f.grupos)
-    + (state.filter.q || state.filter.grupo ? '' : quickActions())
+  content.innerHTML = `<button class="link back-link" data-act="groups-list">‹ ${t('Grupos')}</button>` + pendingBanner() + top
     + monthStrip(f)
     + (state.loading ? '<div class="dot-line"><span class="dot-loading"></span></div>' : '')
     + feedHtml(f);
@@ -322,10 +329,6 @@ function observeMore() {
   if (!el || !('IntersectionObserver' in window)) return;
   moreObserver = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) loadMore(); }, { rootMargin: '400px' });
   moreObserver.observe(el);
-}
-
-function quickActions() {
-  return `<nav class="quick"><button class="quick-btn" data-act="import"><span>📄</span>${t('Importar extrato')}</button></nav>`;
 }
 
 function balanceCard(balance) {
@@ -378,7 +381,7 @@ function groupCard(f) {
 }
 
 const groupActions = () => `<div class="group-actions">
-    <button class="btn ghost small" data-act="group" data-g="">${t('Ver tudo')}</button>
+    <button class="btn ghost small" data-act="import-group">📄 ${t('Importar extrato')}</button>
     <button class="btn ghost small" data-act="edit-group">${t('Editar grupo')}</button>
   </div>`;
 
@@ -393,79 +396,285 @@ function activityBanner(list) {
     </button>`;
 }
 
-/** Faixa de grupos, sempre visível: Todos · grupos · ＋ Novo grupo. */
-function groupChips(grupos) {
-  if (state.filter.q) return '';
-  const g = state.filter.grupo;
-  return `<div class="chips-label">${t('Grupos')}</div>
-    <nav class="group-chips">
-      <button class="gchip ${g ? '' : 'on'}" data-act="group" data-g="">${t('Todos')}</button>
-      ${(grupos || []).map((x) => `<button class="gchip ${x === g ? 'on' : ''}" data-act="group" data-g="${esc(x)}">${esc(x)}</button>`).join('')}
-      <button class="gchip add" data-act="new-group">${t('＋ Novo grupo')}</button>
-    </nav>`;
+/** Aba Grupos: só os nomes, um embaixo do outro, com filtros por valor e por quem deve. */
+function groupsList(f) {
+  const me = state.me.key;
+  const info = f.gruposInfo || {};
+  const mine = (g) => Object.values(info[g]?.saldo || {}).map((v) => (me === 'rafael' ? v : -v));
+  const total = (g) => { const tt = info[g]?.total || {}; return tt[state.moeda] ?? Object.values(tt)[0] ?? 0; };
+  const cfg = f.gruposCfg || {};
+  const archived = (f.grupos || []).filter((g) => cfg[g]?.arquivado);
+  let list = (f.grupos || []).filter((g) => showArchived || !cfg[g]?.arquivado);
+  if (groupSort === 'valor') list.sort((a, b) => total(b) - total(a));
+  if (groupSort === 'devo') list = list.filter((g) => mine(g).some((v) => v < -0.005));
+  if (groupSort === 'devem') list = list.filter((g) => mine(g).some((v) => v > 0.005));
+  const chips = [['todos', t('Todos')], ['valor', t('Maior valor')], ['devo', t('Você deve')], ['devem', t('Te devem')]]
+    .map(([k, label]) => `<button class="gchip ${groupSort === k ? 'on' : ''}" data-act="group-sort" data-k="${k}">${label}</button>`).join('');
+  const empty = !f.grupos?.length ? t('Nenhum grupo ainda.')
+    : groupSort === 'devo' ? t('Você não deve em nenhum grupo.')
+      : groupSort === 'devem' ? t('Ninguém te deve em nenhum grupo.')
+        : archived.length && !showArchived ? t('Todos os grupos estão arquivados.') : '';
+  return `<nav class="group-chips">${chips}</nav>
+    ${list.length ? `<ul class="glist">${list.map((g) => `<li><button class="glist-item ${cfg[g]?.arquivado ? 'archived' : ''}" data-act="group" data-g="${esc(g)}"><span class="glist-ic">${esc(groupIcon(g))}</span>${esc(g)}${cfg[g]?.arquivado ? `<span class="gtag">${t('arquivado')}</span>` : ''}</button></li>`).join('')}</ul>`
+      : `<p class="muted center glist-empty">${empty}</p>`}
+    <button class="btn ghost block" data-act="new-group">${t('＋ Novo grupo')}</button>
+    ${archived.length ? `<button class="link glist-all" data-act="toggle-archived">${showArchived ? t('Esconder arquivados') : t('Mostrar arquivados ({n})', { n: archived.length })}</button>` : ''}
+    <button class="link glist-all" data-act="all-expenses">${t('Ver todas as despesas')} ›</button>`;
 }
 
-/** Criar (sem nome) ou editar (com nome) um grupo. Na edição: renomear e excluir. */
+const GROUP_ICONS = ['👥', '🏠', '✈️', '🏖️', '🚢', '🚚', '🛒', '🍽️', '🎉', '💍', '👶', '🐾', '🚗', '🎓', '🏥', '🎁'];
+function groupIcon(g) { return state.feed?.gruposCfg?.[g]?.icone || '👥'; }
+
+/** Novo grupo (sem nome) ou configurações do grupo: nome, ícone, moeda, divisão padrão, arquivar, excluir. */
 function openGroupForm(nome = '') {
   const editing = Boolean(nome);
+  const cfg = (editing && state.feed?.gruposCfg?.[nome]) || {};
+  const icon = cfg.icone || '👥';
+  const me = state.me.key;
+  const custom = cfg.pct != null;
+  const pctMe = custom ? (me === 'rafael' ? cfg.pct : 100 - cfg.pct) : 50;
   openSheet(`
     <form id="group-form" autocomplete="off" novalidate>
       <div class="sheet-head">
-        <button type="button" class="link" data-close>Cancelar</button>
-        <h2>${editing ? 'Editar grupo' : 'Novo grupo'}</h2>
+        <button type="button" class="link" data-close>${t('Cancelar')}</button>
+        <h2>${editing ? t('Configurações do grupo') : t('Novo grupo')}</h2>
         <span class="spacer"></span>
       </div>
-      <label class="field-label" for="g-nome">Nome do grupo</label>
-      <input id="g-nome" name="nome" class="field" maxlength="60" placeholder="Ex.: Férias Rio, Casa, Bebê" enterkeyhint="done" value="${esc(nome)}">
-      ${editing ? '' : '<p class="muted small">As despesas do grupo continuam no saldo geral de vocês. Dentro do grupo você vê quanto ele custou e quem deve a quem só nele.</p>'}
+      <label class="field-label" for="g-nome">${t('Nome do grupo')}</label>
+      <input id="g-nome" name="nome" class="field" maxlength="60" placeholder="${t('Ex.: Férias Rio, Casa, Bebê')}" enterkeyhint="done" value="${esc(nome)}">
+      <div class="field-label">${t('Ícone')}</div>
+      <div class="icon-grid">${GROUP_ICONS.map((i) => `<label class="icon-opt"><input type="radio" name="icone" value="${i}" ${i === icon ? 'checked' : ''}><span>${i}</span></label>`).join('')}</div>
+      <label class="field-label" for="g-moeda">${t('Moeda padrão do grupo')}</label>
+      <select id="g-moeda" name="moeda" class="field">
+        <option value="">${t('A do app ({m})', { m: esc(state.moeda) })}</option>
+        ${[...new Set([state.moeda, 'CAD', 'BRL', 'USD', 'EUR', cfg.moeda].filter(Boolean))].map((m) => `<option value="${esc(m)}" ${m === cfg.moeda ? 'selected' : ''}>${esc(m)}</option>`).join('')}
+      </select>
+      <div class="field-label">${t('Divisão padrão das despesas novas')}</div>
+      ${seg('g_split', [['igual', t('Igual (50/50)')], ['pct', t('Personalizada')]], custom ? 'pct' : 'igual')}
+      <div id="g-pct-box" class="split-grid" ${custom ? '' : 'hidden'}>
+        <label>${t('Sua parte')} <span class="pct-input"><input name="pct_me" inputmode="decimal" value="${esc(String(pctMe))}">%</span></label>
+        <label>${esc(plainName(other(me)))} <span id="g-pct-other">${esc(String(100 - pctMe))}%</span></label>
+      </div>
+      ${editing ? `<label class="toggle"><input type="checkbox" name="arquivado" ${cfg.arquivado ? 'checked' : ''}> ${t('Arquivar grupo (sai da lista, nada é apagado)')}</label>` : ''}
+      ${editing ? '' : `<p class="muted small">${t('As despesas do grupo continuam no saldo geral de vocês. Dentro do grupo você vê quanto ele custou e quem deve a quem só nele.')}</p>`}
       <p class="error-msg" id="form-error"></p>
-      <button type="submit" class="btn primary block">${editing ? 'Salvar' : 'Criar grupo'}</button>
-      ${editing ? '<button type="button" class="btn danger block" id="btn-delete">Excluir grupo</button>' : ''}
+      <button type="submit" class="btn primary block">${editing ? t('Salvar') : t('Criar grupo')}</button>
+      ${editing ? `<button type="button" class="btn danger block" id="btn-delete">${t('Excluir grupo')}</button>` : ''}
     </form>`, (root) => {
     const form = $('#group-form', root);
     if (!editing) form.nome.focus();
+    const box = $('#g-pct-box', root);
+    const pctOf = () => Number(String(form.pct_me.value).replace(',', '.'));
+    form.addEventListener('change', () => { box.hidden = form.g_split.value !== 'pct'; });
+    form.pct_me.addEventListener('input', () => {
+      const v = pctOf();
+      $('#g-pct-other', root).textContent = v >= 0 && v <= 100 ? `${Math.round((100 - v) * 100) / 100}%` : '—';
+    });
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const novo = form.nome.value.trim();
-      if (!novo) { $('#form-error', root).textContent = 'Dê um nome ao grupo.'; return; }
-      const btn = form.querySelector('[type=submit]');
-      if (editing) {
-        if (novo === nome) return closeSheet();
-        const res = await mutate('renameGroup', { de: nome, para: novo }, null, btn);
-        if (res) { toast('Grupo renomeado', 'ok'); setFilter({ grupo: res.nome }); }
-        return;
+      if (!novo) { $('#form-error', root).textContent = t('Dê um nome ao grupo.'); return; }
+      let pct = '';
+      if (form.g_split.value === 'pct') {
+        const v = pctOf();
+        if (!(v >= 0 && v <= 100)) { $('#form-error', root).textContent = t('A sua parte precisa estar entre 0 e 100%.'); return; }
+        pct = me === 'rafael' ? v : 100 - v; // guardado sempre como a parte do Rafael
       }
-      const res = await mutate('createGroup', { nome: novo }, null, btn);
-      if (res) { toast(`Grupo “${res.nome}” pronto`, 'ok'); setFilter({ grupo: res.nome }); }
+      const cfgOut = { icone: form.icone.value, moeda: form.moeda.value, pct, arquivado: Boolean(form.arquivado?.checked) };
+      const res = await mutate('saveGroup', { nome, novoNome: novo, cfg: cfgOut }, null, form.querySelector('[type=submit]'));
+      if (!res) return;
+      toast(editing ? t('Grupo atualizado') : t('Grupo “{nome}” pronto', { nome: res.nome }), 'ok');
+      if (cfgOut.arquivado) { groupsMode = 'list'; setFilter({ grupo: '' }); } else setFilter({ grupo: res.nome });
     });
     $('#btn-delete', root)?.addEventListener('click', () => openDeleteGroup(nome));
-  });
+  }, { tall: true });
 }
 
 /** Excluir grupo: se tiver despesas, a pessoa escolhe entre manter (sem grupo) ou apagar junto. */
 function openDeleteGroup(nome) {
   const qtd = state.feed?.grupo === nome ? state.feed.resumo?.qtd || 0 : 0;
-  const done = (res) => { if (res) setFilter({ grupo: '' }); };
-  const n = qtd === 1 ? '1 despesa' : `${qtd} despesas`;
+  const done = (res) => { if (res) { groupsMode = 'list'; setFilter({ grupo: '' }); } };
   openSheet(`
     <div class="sheet-head">
-      <button type="button" class="link" data-close>Cancelar</button>
-      <h2>Excluir grupo</h2>
+      <button type="button" class="link" data-close>${t('Cancelar')}</button>
+      <h2>${t('Excluir grupo')}</h2>
       <span class="spacer"></span>
     </div>
-    <p class="center">Excluir o grupo <strong>${esc(nome)}</strong>?</p>
-    ${qtd ? `<p class="muted small center">Ele tem ${n}. Escolha o que acontece com ${qtd === 1 ? 'ela' : 'elas'}:</p>
-      <button type="button" class="btn danger outline block two-line" id="del-keep"><span>Excluir só o grupo</span><span class="small">${qtd === 1 ? 'a despesa continua' : 'as despesas continuam'} no saldo, sem grupo</span></button>
-      <button type="button" class="btn danger block" id="del-all">Excluir o grupo e ${qtd === 1 ? 'a despesa' : `as ${qtd} despesas`}</button>`
-    : '<button type="button" class="btn danger block" id="del-keep">Excluir grupo</button>'}
+    <p class="center">${t('Excluir o grupo {nome}?', { nome: `<strong>${esc(nome)}</strong>` })}</p>
+    ${qtd ? `<p class="muted small center">${t(qtd === 1 ? 'Ele tem 1 despesa. Escolha o que acontece com ela:' : 'Ele tem {n} despesas. Escolha o que acontece com elas:', { n: qtd })}</p>
+      <button type="button" class="btn danger outline block two-line" id="del-keep"><span>${t('Excluir só o grupo')}</span><span class="small">${t(qtd === 1 ? 'a despesa continua no saldo, sem grupo' : 'as despesas continuam no saldo, sem grupo')}</span></button>
+      <button type="button" class="btn danger block" id="del-all">${t(qtd === 1 ? 'Excluir o grupo e a despesa' : 'Excluir o grupo e as {n} despesas', { n: qtd })}</button>
+      <p class="muted small center">${t('Só dá para apagar junto se todas as despesas do grupo forem suas. Elas ficam 30 dias na Lixeira.')}</p>`
+    : `<button type="button" class="btn danger block" id="del-keep">${t('Excluir grupo')}</button>`}
+    <p class="error-msg" id="form-error"></p>
   `, (root) => {
     $('#del-keep', root).addEventListener('click', async (ev) => {
-      done(await mutate('deleteGroup', { nome, despesas: 'manter' }, 'Grupo excluído', ev.currentTarget));
+      done(await mutate('deleteGroup', { nome, despesas: 'manter' }, t('Grupo excluído'), ev.currentTarget));
     });
     $('#del-all', root)?.addEventListener('click', async (ev) => {
-      done(await mutate('deleteGroup', { nome, despesas: 'apagar' }, (r) => `Grupo e ${r.despesas === 1 ? '1 despesa excluídos' : `${r.despesas} despesas excluídos`}`, ev.currentTarget));
+      done(await mutate('deleteGroup', { nome, despesas: 'apagar' }, (r) => t(r.despesas === 1 ? 'Grupo e 1 despesa excluídos' : 'Grupo e {n} despesas excluídos', { n: r.despesas }), ev.currentTarget));
     });
   });
+}
+
+/* ---------- lançamentos de outra pessoa, histórico, lixeira e fila offline ---------- */
+
+const isMine = (r) => ownerOf(r) === state.me.key;
+
+function pendingBanner() {
+  const q = pendingQueue();
+  if (!q.length) return '';
+  const items = q.map((i) => {
+    const x = i.payload.expense || i.payload.settlement || {};
+    return `<li>${esc(i.payload.expense ? x.descricao : t('Acerto'))} · ${fmt(x.valor, x.moeda)}</li>`;
+  }).join('');
+  return `<section class="pending">
+      <div class="pending-head">⏳ ${t(q.length === 1 ? '1 lançamento aguardando internet' : '{n} lançamentos aguardando internet', { n: q.length })}</div>
+      <ul>${items}</ul>
+      <button class="link small" data-act="flush">${t('Tentar enviar agora')}</button>
+    </section>`;
+}
+
+function fmtStamp(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d);
+}
+const whoKey = (k) => (k === state.me.key ? t('Você') : k === 'auto' ? t('Recorrência') : plainName(k));
+
+const FIELD_LABELS = {
+  descricao: 'Descrição', valor: 'Valor', moeda: 'Moeda', data: 'Data', categoria: 'Categoria', pago_por: 'Quem pagou',
+  de: 'Quem pagou', para: 'Quem recebeu', divisao_tipo: 'Divisão', parte_rafael: 'Parte de {nome}', parte_esposa: 'Parte de {nome}',
+  grupo: 'Grupo', nota: 'Nota'
+};
+function fieldValue(f, v, moeda) {
+  if (v === '') return '—';
+  if (f === 'valor' || f === 'parte_rafael' || f === 'parte_esposa') return fmt(Number(v), moeda);
+  if (f === 'pago_por' || f === 'de' || f === 'para') return plainName(v);
+  if (f === 'divisao_tipo') return t({ igual: 'Igual', percentual: '%', exato: 'Exato' }[v] || v);
+  if (f === 'data') return shortDateLong(v);
+  return v;
+}
+function shortDateLong(iso) {
+  const [y, m, d] = String(iso).split('-').map(Number);
+  if (!y) return iso;
+  return new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d)));
+}
+
+/** Quem criou, quem mudou o quê (antes → depois) e quando. */
+async function openHistory(tipo, rec) {
+  const head = `<div class="sheet-head">
+      <button type="button" class="link" data-close>${t('Fechar')}</button>
+      <h2>${t('Histórico')}</h2>
+      <span class="spacer"></span>
+    </div>
+    <p class="muted small center">${esc(tipo === 'acerto' ? t('Acerto') : rec.descricao)}</p>`;
+  openSheet(head + '<div class="spinner"></div>', null, { tall: true });
+  let list = [];
+  try { list = (await api.call('getHistory', { id: rec.id })).list; } catch (err) { handleError(err); return; }
+  const verbs = { criou: 'criou', alterou: 'alterou', excluiu: 'excluiu', restaurou: 'restaurou' };
+  const rows = list.map((h) => {
+    const changes = Object.entries(h.mudancas || {}).map(([f, [a, b]]) => {
+      const label = t(FIELD_LABELS[f] || f, { nome: plainName(f.replace('parte_', '')) });
+      return `<li><span class="muted">${esc(label)}:</span> ${esc(fieldValue(f, a, rec.moeda))} → <strong>${esc(fieldValue(f, b, rec.moeda))}</strong></li>`;
+    }).join('');
+    return `<li class="hist-item"><div><strong>${esc(whoKey(h.por))}</strong> ${t(verbs[h.acao] || h.acao)}</div>
+        <div class="act-when">${esc(fmtStamp(h.quando))}</div>${changes ? `<ul class="hist-changes">${changes}</ul>` : ''}</li>`;
+  }).join('');
+  const origin = `<li class="hist-item"><div><strong>${esc(whoKey(rec.criado_por || ownerOf(rec)))}</strong> ${t(rec.import_id ? 'importou' : rec.criado_por === 'auto' ? 'lançou automaticamente' : 'criou')}</div>
+      <div class="act-when">${esc(fmtStamp(rec.criado_em))}</div></li>`;
+  const hasCreate = list.some((h) => h.acao === 'criou');
+  openSheet(head + `<ul class="hist">${rows}${hasCreate ? '' : origin}</ul>
+    ${list.length ? '' : `<p class="muted small center">${t('O histórico detalhado começa a partir desta versão do app.')}</p>`}`, null, { tall: true });
+}
+
+/** Despesa de outra pessoa: só visualizar. */
+function openExpenseView(e) {
+  const me = state.me.key;
+  const dono = ownerOf(e);
+  const row = (label, value) => `<div class="view-row"><span class="muted">${label}</span><span>${value}</span></div>`;
+  openSheet(`
+    <div class="sheet-head">
+      <button type="button" class="link" data-close>${t('Fechar')}</button>
+      <h2>${t('Despesa')}</h2>
+      <span class="spacer"></span>
+    </div>
+    <div class="view-amount">${fmt(e.valor, e.moeda)}</div>
+    <div class="view-title">${esc(catIcon(e.categoria))} ${esc(e.descricao)}</div>
+    <div class="card view-card">
+      ${row(t('Data'), esc(shortDateLong(e.data)))}
+      ${row(t('Categoria'), esc(e.categoria || '—'))}
+      ${row(t('Quem pagou'), esc(nameOf(e.pago_por)))}
+      ${row(t('Sua parte'), fmt(e[`parte_${me}`], e.moeda))}
+      ${row(t('Parte de {nome}', { nome: esc(plainName(other(me))) }), fmt(e[`parte_${other(me)}`], e.moeda))}
+      ${e.grupo ? row(t('Grupo'), esc(e.grupo)) : ''}
+      ${e.nota ? row(t('Nota'), esc(e.nota)) : ''}
+    </div>
+    <p class="note">🔒 ${t('Lançada por {nome}. Só {nome} pode editar ou excluir.', { nome: esc(plainName(dono)) })}</p>
+    <button type="button" class="btn block" id="btn-hist">${t('Ver histórico')}</button>`, (root) => {
+    $('#btn-hist', root).addEventListener('click', () => openHistory('despesa', e));
+  });
+}
+
+function openSettlementView(s) {
+  const dono = ownerOf(s);
+  openSheet(`
+    <div class="sheet-head">
+      <button type="button" class="link" data-close>${t('Fechar')}</button>
+      <h2>${t('Acerto')}</h2>
+      <span class="spacer"></span>
+    </div>
+    <div class="view-amount">${fmt(s.valor, s.moeda)}</div>
+    <div class="view-title">💸 ${esc(nameOf(s.de))} → ${esc(nameOf(s.para))}</div>
+    <div class="card view-card">
+      <div class="view-row"><span class="muted">${t('Data')}</span><span>${esc(shortDateLong(s.data))}</span></div>
+      ${s.nota ? `<div class="view-row"><span class="muted">${t('Nota')}</span><span>${esc(s.nota)}</span></div>` : ''}
+    </div>
+    <p class="note">🔒 ${t('Lançado por {nome}. Só {nome} pode editar ou excluir.', { nome: esc(plainName(dono)) })}</p>
+    <button type="button" class="btn block" id="btn-hist">${t('Ver histórico')}</button>`, (root) => {
+    $('#btn-hist', root).addEventListener('click', () => openHistory('acerto', s));
+  });
+}
+
+/** Excluir com "Desfazer" no aviso (o servidor guarda uma cópia na Lixeira). */
+async function deleteWithUndo(action, id, msg, btn) {
+  const res = await mutate(action, { id }, null, btn);
+  if (!res) return;
+  toast(msg, 'ok', res.undo ? { label: t('Desfazer'), fn: () => restoreItem(res.undo) } : null);
+}
+
+async function restoreItem(historyId, btn) {
+  const res = await mutate('restore', { id: historyId }, t('Restaurado'), btn, { keepOpen: Boolean(btn) });
+  return res;
+}
+
+async function openTrash() {
+  const head = `<div class="sheet-head">
+      <button type="button" class="link" data-close>${t('Fechar')}</button>
+      <h2>${t('Lixeira')}</h2>
+      <span class="spacer"></span>
+    </div>
+    <p class="muted small">${t('Lançamentos excluídos nos últimos 30 dias. Só quem é dono do lançamento pode restaurar.')}</p>`;
+  openSheet(head + '<div class="spinner"></div>', null, { tall: true });
+  let list = [];
+  try { list = (await api.call('listTrash')).list; } catch (err) { handleError(err); return; }
+  const rows = list.map((x) => `<li class="item trash-item">
+      <div class="item-icon">${x.tipo === 'acerto' ? '💸' : '🧾'}</div>
+      <div class="item-main">
+        <div class="item-title">${esc(x.descricao)}</div>
+        <div class="item-sub">${t('{quem} excluiu · {quando}', { quem: esc(whoKey(x.por)), quando: esc(fmtStamp(x.quando)) })}</div>
+      </div>
+      <div class="item-amt"><div>${fmt(x.valor, x.moeda)}</div>
+        ${x.dono === state.me.key ? `<button type="button" class="link small" data-restore="${esc(x.id)}">${t('Restaurar')}</button>`
+          : `<div class="small muted">${t('de {nome}', { nome: esc(plainName(x.dono)) })}</div>`}</div>
+    </li>`).join('');
+  openSheet(head + (rows ? `<ul class="list">${rows}</ul>` : `<div class="empty"><div class="empty-icon">🗑️</div><p>${t('A lixeira está vazia.')}</p></div>`)
+    + '<p class="error-msg" id="form-error"></p>', (root) => {
+    root.querySelectorAll('[data-restore]').forEach((b) => b.addEventListener('click', async () => {
+      const res = await restoreItem(b.dataset.restore, b);
+      if (res) b.closest('li').remove();
+    }));
+  }, { tall: true });
 }
 
 function feedHtml(f) {
@@ -564,6 +773,12 @@ app.addEventListener('click', (ev) => {
   }
   if (act === 'search-close') { searchOpen = false; $('#search').value = ''; if (state.filter.q) setFilter({ q: '' }); else renderView(); return; }
   if (act === 'group') return setFilter({ grupo: el.dataset.g || '' });
+  if (act === 'groups-list') { groupsMode = 'list'; searchOpen = false; $('#search').value = ''; return setFilter({ grupo: '', q: '' }); }
+  if (act === 'all-expenses') { groupsMode = 'all'; return setFilter({ grupo: '' }); }
+  if (act === 'group-sort') { groupSort = el.dataset.k; return renderView(); }
+  if (act === 'toggle-archived') { showArchived = !showArchived; return renderView(); }
+  if (act === 'flush') return flushQueue();
+  if (act === 'import-group') return openImport({ grupo: state.filter.grupo });
   if (act === 'more') return loadMore();
   if (act === 'month') return showMonth(el.dataset.m);
   if (act === 'new-group') return openGroupForm();
@@ -577,7 +792,7 @@ app.addEventListener('click', (ev) => {
   if (act === 'import') return openImport();
   if (act === 'menu' || act === 'tab') return setTab(el.dataset.tab || 'conta');
   if (act === 'mark-seen') return markSeen();
-  if (act === 'see-expenses') { setTab('grupos'); return setFilter({ grupo: '' }); }
+  if (act === 'see-expenses') { groupsMode = 'all'; setTab('grupos'); return setFilter({ grupo: '' }); }
   if (act === 'acc') return accountAction(el.dataset.k);
 });
 
@@ -673,9 +888,14 @@ function markSeen() {
 /* ---------- formulário de despesa (lançamento rápido) ---------- */
 
 function openExpenseForm(e) {
+  if (e && !isMine(e)) return openExpenseView(e);
   const editing = Boolean(e);
   const me = state.me.key;
-  const x = e || { data: todayISO(), moeda: state.moeda, pago_por: me, divisao_tipo: 'igual', categoria: '', grupo: state.filter.grupo || '', nota: '' };
+  const gcfg = (!e && state.filter.grupo && state.feed?.gruposCfg?.[state.filter.grupo]) || {};
+  const x = e || {
+    data: todayISO(), moeda: gcfg.moeda || state.moeda, pago_por: me, categoria: '', grupo: state.filter.grupo || '', nota: '',
+    divisao_tipo: gcfg.pct != null ? 'percentual' : 'igual', pct_padrao: gcfg.pct
+  };
   const payers = [[me, t('Você pagou')], [other(me), t('{nome} pagou', { nome: plainName(other(me)) })]];
   const groups = state.feed?.grupos || [];
   const origin = e?.recorrente_id
@@ -719,7 +939,8 @@ function openExpenseForm(e) {
       </div>
       <p class="error-msg" id="form-error"></p>
       <button type="submit" class="btn primary block">${t('Salvar')}</button>
-      ${editing ? `<button type="button" class="btn danger block" id="btn-delete">${t('Excluir despesa')}</button>` : ''}
+      ${editing ? `<button type="button" class="btn danger block" id="btn-delete">${t('Excluir despesa')}</button>
+        <button type="button" class="link hist-link" id="btn-hist">${t('Ver histórico')}</button>` : ''}
     </form>`, (root) => {
     const form = $('#expense-form', root);
     const submit = form.querySelector('[type=submit]');
@@ -806,8 +1027,9 @@ function openExpenseForm(e) {
     $('#btn-edit-rule', root)?.addEventListener('click', () => openRecurringById(e.recorrente_id));
     $('#btn-delete', root)?.addEventListener('click', (ev) => {
       if (!confirm(t('Excluir "{d}"?', { d: e.descricao }))) return;
-      mutate('deleteExpense', { id: e.id }, t('Despesa excluída'), ev.currentTarget);
+      deleteWithUndo('deleteExpense', e.id, t('Despesa excluída'), ev.currentTarget);
     });
+    $('#btn-hist', root)?.addEventListener('click', () => openHistory('despesa', e));
   });
 }
 
@@ -848,6 +1070,7 @@ async function readReceiptInto(form, file, status) {
 /* ---------- formulário de acerto ---------- */
 
 function openSettlementForm(s) {
+  if (s && !isMine(s)) return openSettlementView(s);
   const editing = Boolean(s);
   const me = state.me.key;
   let x = s;
@@ -881,7 +1104,8 @@ function openSettlementForm(s) {
       <input name="nota" class="field" placeholder="${t('Observação (opcional)')}" maxlength="200" value="${esc(x.nota || '')}">
       <p class="error-msg" id="form-error"></p>
       <button type="submit" class="btn primary block">${t('Salvar acerto')}</button>
-      ${editing ? `<button type="button" class="btn danger block" id="btn-delete">${t('Excluir acerto')}</button>` : ''}
+      ${editing ? `<button type="button" class="btn danger block" id="btn-delete">${t('Excluir acerto')}</button>
+        <button type="button" class="link hist-link" id="btn-hist">${t('Ver histórico')}</button>` : ''}
     </form>`, (root) => {
     const form = $('#settle-form', root);
     const desc = () => {
@@ -904,8 +1128,9 @@ function openSettlementForm(s) {
     });
     $('#btn-delete', root)?.addEventListener('click', (ev) => {
       if (!confirm(t('Excluir este acerto?'))) return;
-      mutate('deleteSettlement', { id: s.id }, t('Acerto excluído'), ev.currentTarget);
+      deleteWithUndo('deleteSettlement', s.id, t('Acerto excluído'), ev.currentTarget);
     });
+    $('#btn-hist', root)?.addEventListener('click', () => openHistory('acerto', s));
   });
 }
 
@@ -913,6 +1138,10 @@ function openSettlementForm(s) {
 
 function setTab(id) {
   if (!TABS.some((t) => t.id === id)) return;
+  if (id === 'grupos' && tab === 'grupos' && (state.filter.grupo || groupsMode !== 'list' || state.filter.q)) {
+    groupsMode = 'list'; searchOpen = false; $('#search').value = '';
+    return setFilter({ grupo: '', q: '' });
+  }
   if (id !== 'grupos') searchOpen = false;
   tab = id;
   lsSet('bf.tab', id);
@@ -1007,7 +1236,7 @@ function activityView(f) {
     }
     const isNew = novos.has(r.id);
     return `<li class="act-item ${isNew ? 'new' : ''}" data-act="${k === 'e' ? 'edit-expense' : 'edit-settlement'}" data-id="${esc(r.id)}">
-        <div class="item-icon">${k === 'e' && por === 'auto' ? icon : esc(icon)}<span class="act-who">${esc(nome.charAt(0))}</span></div>
+        <div class="item-icon">${k === 'e' && por === 'auto' ? icon : esc(icon)}</div>
         <div class="act-main">
           <div class="act-text">${text}</div>
           <div class="act-line">${line}</div>
@@ -1046,6 +1275,7 @@ function accountView() {
       ${accRow('import', t('Importar extrato'), '📄')}
       ${accRow('splitwise', t('Importar do Splitwise'), '🟢')}
       ${accRow('recurring', t('Despesas recorrentes'), ICON_REPEAT)}
+      ${accRow('trash', t('Lixeira'), '🗑️')}
       ${accRow('refresh', t('Atualizar dados'), '🔄')}
       ${api.isDemo() ? accRow('reset', t('Recomeçar demonstração'), '🧪') : ''}
     </div>
@@ -1079,6 +1309,7 @@ function accountAction(k) {
   if (k === 'import') return openImport();
   if (k === 'splitwise') return openSplitwiseImport();
   if (k === 'recurring') return openRecurringList();
+  if (k === 'trash') return openTrash();
   if (k === 'refresh') { toast(t('Atualizando…')); return loadFeed(); }
   if (k === 'reset') {
     localStorage.removeItem('bf.demo.db');

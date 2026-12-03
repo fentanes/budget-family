@@ -8,7 +8,7 @@
  *
  * Resposta: { ok: true, data: ... } ou { ok: false, error: 'mensagem', code: 'CODIGO' }
  * Códigos: AUTH (sessão inválida/expirada → refazer login), FORBIDDEN, BAD_REQUEST,
- *          NOT_FOUND, CONFIG, BUSY, ERROR.
+ *          NOT_FOUND, NOT_OWNER (só o dono altera o lançamento), CONFIG, BUSY, ERROR.
  */
 
 function doGet() {
@@ -35,7 +35,7 @@ function doPost(e) {
 var MUTATIONS = {
   saveExpense: true, deleteExpense: true, saveSettlement: true, deleteSettlement: true,
   saveRecurring: true, deleteRecurring: true, importExpenses: true, importSplitwise: true,
-  createGroup: true, renameGroup: true, deleteGroup: true
+  createGroup: true, renameGroup: true, deleteGroup: true, saveGroup: true, restore: true
 };
 
 function route_(req) {
@@ -45,7 +45,9 @@ function route_(req) {
 
   var user = requireSession_(req.session);
   var p = req.payload || {};
-  var res = dispatch_(action, p, user);
+  var res = MUTATIONS[action] && p.req_id
+    ? idempotent_(p, user, function () { return dispatch_(action, p, user); })
+    : dispatch_(action, p, user);
   if (MUTATIONS[action] && p.feed && res) res.feed = getFeed_(p.feed, user);
   return res;
 }
@@ -63,17 +65,17 @@ function dispatch_(action, p, user) {
     case 'saveExpense':
       return withLock_(function () { return saveExpense_(p, user); });
     case 'deleteExpense':
-      return withLock_(function () {
-        deleteById_(SHEETS.DESPESAS, p.id);
-        return { id: p.id, view: p.month ? getMonth_(p.month) : null };
-      });
+      return withLock_(function () { return deleteRecord_(SHEETS.DESPESAS, p.id, user); });
     case 'saveSettlement':
       return withLock_(function () { return saveSettlement_(p, user); });
     case 'deleteSettlement':
-      return withLock_(function () {
-        deleteById_(SHEETS.ACERTOS, p.id);
-        return { id: p.id, view: p.month ? getMonth_(p.month) : null };
-      });
+      return withLock_(function () { return deleteRecord_(SHEETS.ACERTOS, p.id, user); });
+    case 'getHistory':
+      return getHistory_(p);
+    case 'listTrash':
+      return listTrash_();
+    case 'restore':
+      return withLock_(function () { return restore_(p, user); });
     case 'listRecurring':
       return { list: listRecurring_() };
     case 'saveRecurring':
@@ -105,7 +107,9 @@ function dispatch_(action, p, user) {
     case 'renameGroup':
       return withLock_(function () { return renameGroup_(p); });
     case 'deleteGroup':
-      return withLock_(function () { return deleteGroup_(p); });
+      return withLock_(function () { return deleteGroup_(p, user); });
+    case 'saveGroup':
+      return withLock_(function () { return saveGroup_(p); });
     default:
       throw apiError_('Ação desconhecida: ' + action, 'BAD_REQUEST');
   }

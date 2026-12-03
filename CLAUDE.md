@@ -54,6 +54,15 @@ Contexto pessoal (nomes, saldos, pendências) fica em `CLAUDE.local.md`, só na 
 - **Mês de referência** (`mes_ref`): grupos do Splitwise com mês no nome ("Casa Abril 2025")
   aparecem naquele mês mesmo com data diferente (`refMonth` / `refMonth_`).
 
+- **Dono do lançamento** (`ownerOf` em `docs/js/rules.js` ↔ `ownerOf_` em `apps-script/Rules.js`): só ele
+  edita/exclui (erro `NOT_OWNER`; não use `FORBIDDEN`, que no app desloga). Importado/recorrência → quem pagou.
+- **Histórico e Lixeira**: `apps-script/History.js` (aba `Historico`, criada sozinha; `logChange_`, `deleteRecord_`,
+  `restore_`, `listTrash_`). Exclusões devolvem `undo` (id do histórico) para o "Desfazer".
+- **Configurações de grupo**: Script Property `grupos_cfg` `{ nome: { icone, pct (parte do Rafael), moeda, arquivado } }`,
+  ação `saveGroup`; chega no app como `feed.gruposCfg`.
+- **Sem internet**: fila `bf.queue` em `ui.js` (`mutate` → `enqueue`, `flushQueue`); o servidor ignora reenvios pelo
+  `req_id` (`idempotent_`, CacheService 6 h). Para testar: `localStorage['bf.debug.offline'] = '1'`.
+
 ## Dados pessoais
 - `split-files/` (CSVs exportados do Splitwise) e `Prints Whatsapp/` ficam fora do Git (`.gitignore`).
 - O repositório é público: nunca commite valores, saldos, nomes ou e-mails reais em docs ou testes.

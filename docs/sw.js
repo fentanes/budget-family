@@ -3,11 +3,11 @@
 // Estratégia "network-first" para os arquivos do próprio site: online sempre pega a
 // versão nova do GitHub Pages; offline usa a cópia salva. Chamadas à API (Apps Script)
 // são de outro domínio e não passam por aqui.
-const CACHE = 'bf-v12';
+const CACHE = 'bf-v15';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/api.js', 'js/money.js', 'js/mock.js', 'js/config.js', 'js/ui.js',
-  'js/csv.js', 'js/recurring.js', 'js/recurring-ui.js', 'js/import-ui.js', 'js/receipt.js', 'js/feed.js',
+  'js/csv.js', 'js/recurring.js', 'js/recurring-ui.js', 'js/import-ui.js', 'js/receipt.js', 'js/feed.js', 'js/rules.js',
   'js/i18n.js', 'js/help.js', 'js/splitwise.js', 'js/splitwise-ui.js',
   'icons/icon-192.png', 'icons/apple-touch-icon.png'
 ];

@@ -708,3 +708,45 @@ textarea.field { resize: vertical; font: inherit; color: var(--text); }
 .push-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
 .push-state.on .push-dot { background: var(--pos); box-shadow: 0 0 0 4px var(--accent-soft); }
 .toast { pointer-events: none; }
+
+/* aba Grupos: lista vertical só com os nomes */
+.glist { list-style: none; margin: 4px 0 8px; padding: 0; }
+.glist-item {
+  display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--text);
+  padding: 13px 4px; font-family: var(--display); font-size: 18px; font-weight: 700; letter-spacing: -.01em;
+}
+.glist-item:active { color: var(--accent); }
+.glist-empty { margin: 28px 0; }
+.glist-all { display: block; margin: 14px auto 0; }
+.back-link { display: inline-block; padding: 4px 0 10px; font-size: 16px; }
+.group-chips .gchip { padding: 7px 11px; font-size: 13.5px; }
+
+/* aviso com botão (Desfazer) */
+.toast.has-action { pointer-events: auto; display: flex; align-items: center; gap: 10px; }
+.toast-action { border: 0; background: transparent; color: #f6b08f; font-weight: 800; padding: 4px 2px; font-size: inherit; }
+
+/* grupos: ícone, arquivados, configurações */
+.glist-item { display: flex; align-items: center; gap: 10px; }
+.glist-ic { width: 30px; text-align: center; font-size: 22px; }
+.glist-item.archived { opacity: .6; }
+.icon-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin-bottom: 6px; }
+.icon-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.icon-opt span { display: grid; place-items: center; height: 38px; border-radius: 10px; font-size: 20px; border: 1px solid var(--line); background: var(--card); }
+.icon-opt input:checked + span { border: 2px solid var(--accent); background: var(--accent-soft); }
+
+/* lançamentos de outra pessoa (só visualizar) e histórico */
+.view-amount { text-align: center; font-family: var(--display); font-size: 34px; font-weight: 800; margin-top: 6px; }
+.view-title { text-align: center; font-size: 18px; font-weight: 700; margin: 2px 0 12px; }
+.view-card { padding: 4px 14px; }
+.view-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.view-row:last-child { border-bottom: 0; }
+.view-row > :last-child { text-align: right; font-weight: 600; }
+.hist { list-style: none; margin: 8px 0 0; padding: 0; }
+.hist-item { padding: 12px 2px; border-bottom: 1px solid var(--line); }
+.hist-changes { margin: 6px 0 0; padding-left: 18px; font-size: 14px; }
+.hist-link { display: block; margin: 12px auto 0; }
+
+/* fila sem internet */
+.pending { border: 1px dashed var(--brick); background: var(--brick-soft); border-radius: 16px; padding: 10px 14px; margin-bottom: 12px; font-size: 14px; }
+.pending-head { font-weight: 700; }
+.pending ul { margin: 6px 0 2px; padding-left: 18px; }

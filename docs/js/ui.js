@@ -34,19 +34,28 @@ export const state = {
 export const hooks = { renderView: () => {}, renderLogin: () => {} };
 
 export const plainName = (key) => state.people.find((p) => p.key === key)?.nome || key;
-export const nameOf = (key) => (key === state.me?.key ? 'Você' : plainName(key));
+export const nameOf = (key) => (key === state.me?.key ? t('Você') : plainName(key));
 export const other = (key) => (key === 'rafael' ? 'esposa' : 'rafael');
 export const catIcon = (nome) => state.categorias.find((c) => c.nome === nome)?.icone || '🧾';
 
 /* ---------- avisos e erros ---------- */
 
 let toastTimer;
-export function toast(msg, kind = '') {
-  const t = $('#toast');
-  t.textContent = msg;
-  t.className = `toast show ${kind}`;
+/** Aviso rápido. action = { label, fn } mostra um botão (ex.: "Desfazer") por 6 segundos. */
+export function toast(msg, kind = '', action = null) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.className = `toast show ${kind}${action ? ' has-action' : ''}`;
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'toast-action';
+    b.textContent = action.label;
+    b.addEventListener('click', () => { el.className = 'toast'; action.fn(); }, { once: true });
+    el.append(' ', b);
+  }
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.className = 'toast'; }, 3200);
+  toastTimer = setTimeout(() => { el.className = 'toast'; }, action ? 6000 : 3200);
 }
 
 export function handleError(err) {
@@ -125,17 +134,74 @@ export function initSheet() {
   });
 }
 
+/* ---------- sem internet: fila de lançamentos novos ---------- */
+
+const QUEUE_KEY = 'bf.queue';
+const QUEUEABLE = { saveExpense: 'expense', saveSettlement: 'settlement' };
+
+export function pendingQueue() {
+  try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch { return []; }
+}
+function setQueue(q) {
+  try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); } catch { /* cheio */ }
+}
+/** Só lançamentos novos (despesa ou acerto) podem esperar a conexão voltar. */
+const canQueue = (action, payload) => QUEUEABLE[action] && !payload[QUEUEABLE[action]]?.id;
+
+function enqueue(action, payload) {
+  const req_id = `q${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  setQueue([...pendingQueue(), { req_id, action, payload, at: new Date().toISOString() }]);
+}
+
+let flushing = false;
+/** Envia o que ficou guardado. O req_id evita duplicar se um envio anterior chegou ao servidor. */
+export async function flushQueue() {
+  if (flushing || !pendingQueue().length || navigator.onLine === false) return;
+  flushing = true;
+  let sent = 0;
+  try {
+    for (const item of pendingQueue()) {
+      try {
+        await api.call(item.action, { ...item.payload, req_id: item.req_id });
+        sent++;
+      } catch (err) {
+        if (err.code === 'OFFLINE') break;
+        if (err.code === 'AUTH') { handleError(err); break; }
+        toast(t('Não deu para enviar um lançamento guardado: {msg}', { msg: err.message }), 'error');
+      }
+      setQueue(pendingQueue().filter((q) => q.req_id !== item.req_id));
+    }
+  } finally {
+    flushing = false;
+  }
+  if (sent) {
+    toast(t(sent === 1 ? '1 lançamento guardado foi enviado' : '{n} lançamentos guardados foram enviados', { n: sent }), 'ok');
+    hooks.reload?.();
+  } else {
+    hooks.renderView();
+  }
+}
+
 /** Chama a API com o mês atual, fecha o formulário e atualiza a tela. */
 export async function mutate(action, payload, okMsg, btn, { keepOpen = false } = {}) {
   const label = btn?.textContent;
   if (btn) { btn.disabled = true; btn.textContent = t('Salvando…'); }
+  const queueIt = () => {
+    enqueue(action, payload);
+    closeSheet();
+    toast(t('Sem internet: guardado no aparelho. Envio assim que a conexão voltar.'), 'ok');
+    hooks.renderView();
+    return { queued: true };
+  };
   try {
+    if (navigator.onLine === false && canQueue(action, payload)) return queueIt();
     const res = await api.call(action, { ...payload, feed: feedQuery() });
     if (!keepOpen) closeSheet();
     setFeed(res.feed);
     if (okMsg) toast(typeof okMsg === 'function' ? okMsg(res) : okMsg, 'ok');
     return res;
   } catch (err) {
+    if (err.code === 'OFFLINE' && canQueue(action, payload)) return queueIt();
     handleError(err);
     return null;
   } finally {
@@ -171,10 +237,10 @@ export function moneyAndSplitHtml(x, editing) {
   return `
     ${amountHtml(x, editing)}
     ${descHtml(x)}
-    <div class="field-label">Categoria</div>
+    <div class="field-label">${t('Categoria')}</div>
     ${categoryChips(x.categoria)}
     <!--date-->
-    <div class="field-label">Quem paga</div>
+    <div class="field-label">${t('Quem paga')}</div>
     ${seg('pago_por', peopleOptions(), x.pago_por)}
     ${splitHtml(x, editing)}`;
 }
@@ -191,9 +257,9 @@ export const descHtml = (x) =>
 /** Tipo de divisão (Igual / % / Exato) com os campos de cada um. */
 export function splitHtml(x, editing) {
   const total = editing ? toCents(x.valor) : 0;
-  const pct = editing && total ? Math.round((toCents(x.parte_rafael) / total) * 10000) / 100 : 50;
+  const pct = editing && total ? Math.round((toCents(x.parte_rafael) / total) * 10000) / 100 : (x.pct_padrao ?? 50);
   return `
-    <div class="field-label">Divisão</div>
+    <div class="field-label">${t('Divisão')}</div>
     ${seg('divisao_tipo', [['igual', t('Igual')], ['percentual', '%'], ['exato', t('Exato')]], x.divisao_tipo)}
     <div class="split-box">
       <div data-split="igual" class="split-preview"></div>
