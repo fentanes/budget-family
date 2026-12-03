@@ -62,6 +62,26 @@ jobs:
           printf '%s' "$CLASP_JSON" > .clasp.json
           printf '%s' "$DEPLOYMENT_ID" > .deployment-id
 
+      - name: Validar Secrets (sem mostrar o conteúdo)
+        if: steps.secrets.outputs.ok == 'true'
+        run: |
+          check() {
+            node -e '
+              const [file, name] = process.argv.slice(1);
+              const t = require("fs").readFileSync(file, "utf8").trim();
+              try { JSON.parse(t); console.log(name + ": JSON ok (" + t.length + " caracteres)"); }
+              catch {
+                const hint = /^[A-Z_]+$/.test(t.split(/\s/)[0]) ? " Parece que foi colado o NOME do secret ou um comando, não o conteúdo do arquivo." : "";
+                console.log("::error::" + name + " não é um JSON válido: começa com \"" + t.slice(0, 1) + "\" e tem " + t.length + " caracteres." + hint + " Ele deve começar com {.");
+                process.exit(1);
+              }' "$1" "$2"
+          }
+          ok=0
+          check "$HOME/.clasprc.json" CLASPRC_JSON || ok=1
+          check .clasp.json CLASP_JSON || ok=1
+          if grep -Eq '^AKfycb[A-Za-z0-9_-]+$' .deployment-id; then echo "DEPLOYMENT_ID: ok"; else echo "::error::DEPLOYMENT_ID deve ser só o ID que começa com AKfycb."; ok=1; fi
+          exit $ok
+
       - name: Publicar (clasp push + atualizar o deploy)
         if: steps.secrets.outputs.ok == 'true'
         run: sh scripts/deploy.sh
